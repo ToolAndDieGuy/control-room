@@ -12,12 +12,13 @@ and the library cards on the dashboard itself. Exits 1 if any check fails or the
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+from pathlib import Path
 import sys
 import time
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 from playwright.async_api import Page, async_playwright
 
@@ -265,10 +266,8 @@ async def main() -> int:
         print("== the Center, opened first in a fresh page", flush=True)
         await page.goto(BASE + "/control-room-center")
         await page.locator("cr-page-overview .stat").first.wait_for(timeout=30000)
-        try:
+        with contextlib.suppress(Exception):  # reported by the checks below
             await page.locator("cr-page-overview", has_text="3 views").wait_for(timeout=15000)
-        except Exception:  # noqa: BLE001 - reported by the checks below
-            pass
         await page.wait_for_timeout(1000)
         overview_text = await text(page, "cr-page-overview")
         check("Managing /control-room" in overview_text, "overview names the managed dashboard")
@@ -382,7 +381,7 @@ async def main() -> int:
             try:
                 await stage.first.wait_for(timeout=20000)
                 check(True, f"preview renders {card_type}")
-            except Exception as err:  # noqa: BLE001
+            except Exception as err:
                 err_text = await text(page, "cr-page-libraries .modal")
                 check(False, f"preview renders {card_type}: {err_text[:200]} {err}")
             if card_type.endswith("mushroom-template-card"):

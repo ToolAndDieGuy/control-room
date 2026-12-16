@@ -57,6 +57,13 @@ def _device_entries(registry: dr.DeviceRegistry) -> Iterator[dr.DeviceEntry]:
         yield devices[item] if isinstance(item, str) else item
 
 
+def _child_device_entries(registry: dr.DeviceRegistry) -> Iterator[Any]:
+    """Every child device (2026.12+): parts of a device, such as the endpoints of a multi-channel Z-Wave relay, kept
+    apart from `registry.devices`. A child device has no model or manufacturer of its own (reading them is deprecated),
+    so callers take those from its parent."""
+    yield from getattr(registry, "child_devices", ())
+
+
 def _entry_ids(device: dr.DeviceEntry) -> set[str]:
     """The config entries a device belongs to: one since 2026.12 (`config_entry_id`), a set before."""
     single = getattr(device, "config_entry_id", None)
@@ -189,14 +196,32 @@ class MaintenanceEngine:
             by_reg_id[entry.id] = entry.entity_id
         domain_of = {entry.entry_id: entry.domain for entry in hass.config_entries.async_entries()}
         devices: dict[str, dict[str, Any]] = {}
-        for device in _device_entries(dr.async_get(hass)):
+        device_registry = dr.async_get(hass)
+        area_ids: dict[str, str | None] = {}
+        for device in _device_entries(device_registry):
             area = area_registry.async_get_area(device.area_id) if device.area_id else None
+            area_ids[device.id] = device.area_id
             devices[device.id] = {
                 "name": device.name_by_user or device.name,
                 "model": device.model,
                 "manufacturer": device.manufacturer,
                 "area": area.name if area else None,
                 "integrations": sorted({domain_of[e] for e in _entry_ids(device) if e in domain_of}),
+            }
+        for child in _child_device_entries(device_registry):
+            parent = devices.get(child.parent_device_id) or {}
+            # a child device without an area of its own is in its parent's
+            area_id = child.area_id or area_ids.get(child.parent_device_id)
+            area = area_registry.async_get_area(area_id) if area_id else None
+            name = child.name_by_user or child.name
+            if not child.name_by_user and parent.get("name"):
+                name = f"{parent['name']} {name}" if name else parent["name"]
+            devices[child.id] = {
+                "name": name,
+                "model": parent.get("model"),
+                "manufacturer": parent.get("manufacturer"),
+                "area": area.name if area else None,
+                "integrations": sorted({domain_of[child.config_entry_id]} if child.config_entry_id in domain_of else ()),
             }
         label = self.store.settings.get("parked_label") or ""
         parked = {eid for eid, ent in entities.items() if label and label in ent["labels"]}

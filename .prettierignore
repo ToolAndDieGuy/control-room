@@ -1,2 +1,4 @@
 custom_components/control_room/frontend/vendor/
 node_modules/
+# Home Assistant writes manifests one item per line (hassfest style)
+custom_components/control_room/manifest.json

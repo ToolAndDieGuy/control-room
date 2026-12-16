@@ -6,11 +6,13 @@ the tests build it by hand. The rules mirror the hand-run "Update Control Room" 
 - missing: referenced, but no such entity (neither a state nor a registry entry);
 - renamed: a missing reference whose registry entry still exists under a new entity id (found from a rename Home
   Assistant reported, or from the registry id remembered for it); the Center can rewrite these automatically;
-- new devices: devices not in the accepted baseline (integrations that churn devices are left out);
+- new devices: devices not in the accepted baseline (integrations that churn devices are left out, and so are the
+  bookkeeping devices Marketplace keeps per repository and Control Room's own);
 - parked tiles: every card or badge whose own `entity` carries the parked label must have the visibility condition
   `{condition: state, entity: <itself>, state_not: [unavailable, unknown]}`, and no other card may have it;
-- unavailable: referenced entities that are unavailable or unknown right now, apart from parked ones and the ignore
-  lists (information, not drift);
+- unavailable: referenced entities that are unavailable or unknown right now, apart from parked ones, the ignore
+  lists, and "unknown" where it only means never used (a button never pressed) (information, not drift);
+- disabled: referenced entities whose registry entry is disabled, apart from parked ones (information, not drift);
 - templates: what rendering each template found (errors, slow, scans of all states).
 
 drift = missing + renamed + new devices + parked tiles to hide + parked tiles to show.
@@ -25,6 +27,10 @@ from typing import Any
 from .references import EntityCard, Extraction
 
 UNAVAILABLE = frozenset({"unavailable", "unknown"})
+# Domains whose state is the time of the last use, so "unknown" only means never used (a button never pressed).
+STATELESS_DOMAINS = frozenset({"button", "input_button", "scene", "event", "notify", "tts", "stt", "conversation", "wake_word"})
+# Devices that are bookkeeping, never dashboard content: one per Marketplace (or HACS) repository, and Control Room's own.
+BOOKKEEPING_DEVICE_INTEGRATIONS = frozenset({"control_room", "marketplace", "hacs"})
 PARKED_CONDITION_KEYS = frozenset({"condition", "entity", "state_not"})
 RENAME_HOPS = 8
 LIST_LIMIT = 500  # at most this many items per list in a report (the counts are always exact)
@@ -110,7 +116,7 @@ def analyze(
     ignore_domains = set(settings.get("unavailable_ignore_domains") or ())
     ignore_labels = set(settings.get("unavailable_ignore_labels") or ())
     ignore_patterns = list(settings.get("unavailable_ignore_entities") or ())
-    ignore_device_integrations = set(settings.get("ignore_device_integrations") or ())
+    ignore_device_integrations = set(settings.get("ignore_device_integrations") or ()) | BOOKKEEPING_DEVICE_INTEGRATIONS
 
     missing: list[dict[str, Any]] = []
     renamed: list[dict[str, Any]] = []
@@ -127,10 +133,14 @@ def analyze(
                 missing.append({"entity_id": eid, "paths": _paths(paths), "uses": len(paths)})
             continue
         if state is None and entity is not None and entity.get("disabled"):
-            disabled.append({"entity_id": eid, "paths": _paths(paths), "uses": len(paths)})
+            if eid not in world.parked:
+                disabled.append({"entity_id": eid, "paths": _paths(paths), "uses": len(paths)})
             continue
         if state in UNAVAILABLE and eid not in world.parked:
-            if eid.split(".", 1)[0] in ignore_domains or any(fnmatchcase(eid, pattern) for pattern in ignore_patterns):
+            domain = eid.split(".", 1)[0]
+            if state == "unknown" and domain in STATELESS_DOMAINS:
+                continue
+            if domain in ignore_domains or any(fnmatchcase(eid, pattern) for pattern in ignore_patterns):
                 continue
             if entity is not None and (entity.get("platform") in ignore_integrations or set(entity.get("labels") or ()) & ignore_labels):
                 continue

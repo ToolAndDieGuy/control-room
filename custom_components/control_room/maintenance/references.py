@@ -22,6 +22,12 @@ TEMPLATE_MARK = re.compile(r"\{\{|\{%|\{#")
 QUOTED_ID = re.compile(r"""(['"])([a-z_][a-z0-9_]*)\.([a-z0-9_]+)\1""")
 STATES_ID = re.compile(r"(?<![\w.])states\.([a-z_][a-z0-9_]*)\.([a-z0-9_]+)")
 ENTITY_ID = re.compile(r"^([a-z_][a-z0-9_]*)\.([a-z0-9_]+)$")
+# Home Assistant's own rule for a valid entity id: no leading, trailing or doubled underscore on either side. A
+# quoted 'sensor.storage_' is the start of an id built at render time, not a reference.
+VALID_ENTITY_ID = re.compile(r"^(?!.+__)(?!_)[\da-z_]+(?<!_)\.(?!_)[\da-z_]+(?<!_)$")
+# A quoted string joined to more text with ~ or + ('sensor.pool_' ~ name ~ '_usage') is part of an id built at render
+# time: the engine finds the real ids by rendering the template.
+JOINED_AFTER = re.compile(r"\s*[~+]")
 # The self-check card the hand-maintained Control Room had: a markdown card holding the baseline as Jinja lists.
 LEGACY_LIST = re.compile(r"\{%-?\s*set\s+(refs|known|synced)\s*=\s*\[(.*?)\]\s*-?%\}", re.DOTALL)
 QUOTED = re.compile(r"""['"]([^'"\s]+)['"]""")
@@ -94,6 +100,14 @@ class Extraction:
         self.refs.setdefault(entity_id, set()).add(path)
 
 
+def is_joined(text: str, start: int, end: int) -> bool:
+    """Whether the quoted string at text[start:end] is concatenated (~ or +) with something on either side."""
+    i = start - 1
+    while i >= 0 and text[i].isspace():
+        i -= 1
+    return (i >= 0 and text[i] in "~+") or JOINED_AFTER.match(text, end) is not None
+
+
 def legacy_lists(text: str) -> dict[str, list[str]]:
     """The refs / known / synced lists of a legacy self-check template, by name."""
     return {m.group(1): QUOTED.findall(m.group(2)) for m in LEGACY_LIST.finditer(text)}
@@ -119,7 +133,7 @@ def extract(config: dict[str, Any], *, domains: Iterable[str], exclude: Iterable
     def entity_id(value: Any) -> str | None:
         if isinstance(value, str):
             m = ENTITY_ID.match(value)
-            if m and m.group(1) in known:
+            if m and m.group(1) in known and VALID_ENTITY_ID.match(value):
                 return value
         return None
 
@@ -134,11 +148,13 @@ def extract(config: dict[str, Any], *, domains: Iterable[str], exclude: Iterable
 
     def from_template(text: str, where: str) -> None:
         for m in QUOTED_ID.finditer(text):
-            if m.group(2) in known:
-                ex.add(f"{m.group(2)}.{m.group(3)}", where)
+            eid = f"{m.group(2)}.{m.group(3)}"
+            if m.group(2) in known and VALID_ENTITY_ID.match(eid) and not is_joined(text, m.start(), m.end()):
+                ex.add(eid, where)
         for m in STATES_ID.finditer(text):
-            if m.group(1) in known:
-                ex.add(f"{m.group(1)}.{m.group(2)}", where)
+            eid = f"{m.group(1)}.{m.group(2)}"
+            if m.group(1) in known and VALID_ENTITY_ID.match(eid):
+                ex.add(eid, where)
 
     def walk(node: Any, path: tuple[str | int, ...], parent: str | None, card: dict[str, Any] | None, card_path: str | None) -> None:
         here = path_str(path)

@@ -51,6 +51,58 @@ def test_excluded_paths_and_unknown_domains_are_left_out() -> None:
     assert sorted(ex.refs) == ["sensor.b"]
 
 
+def test_ids_built_at_render_time_are_not_references() -> None:
+    """A quoted prefix joined with ~ or + is part of an id built at render time, and Home Assistant's own rule rejects
+    leading, trailing or doubled underscores. Seen on a real dashboard: 'sensor.storage_' ~ pool ~ '_storage_usage_percentage'
+    was reported missing. The engine still finds the real ids by rendering the template."""
+    content = (
+        "{% for pool in ['tank', 'rpool'] %}{{ states('sensor.storage_' ~ pool ~ '_usage') }}{% endfor %}"
+        "{{ states('sensor.opnsense_interface_' + iface) }} {{ states('sensor.opnsense_interface_lan' ~ suffix) }}"
+        "{{ is_state('sensor.real_one', 'on') }} {{ states(prefix ~ 'sensor.joined_before') }}"
+        "{{ states('sensor.trailing_') }} {{ states('sensor._leading') }} {{ states('sensor.dou__ble') }}"
+        "{{ states.sensor.also_real.state }} {{ states.sensor.bad_.state }}"
+    )
+    config = {"views": [{"cards": [{"type": "markdown", "content": content}, {"type": "tile", "entity": "sensor.bad_"}]}]}
+    ex = references.extract(config, domains={"sensor"})
+    assert sorted(ex.refs) == ["sensor.also_real", "sensor.real_one"]
+
+
+def test_parked_disabled_stateless_unknown_and_bookkeeping_devices() -> None:
+    """Parked entities are left out of "disabled" too; "unknown" on a button only means never pressed; Marketplace's
+    per-repository devices and Control Room's own device are never "new"."""
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {"type": "tile", "entity": "fan.winix_living"},
+                    {"type": "tile", "entity": "fan.winix_dining"},
+                    {"type": "tile", "entity": "button.snoo_start"},
+                    {"type": "tile", "entity": "sensor.generator_oil"},
+                ]
+            }
+        ]
+    }
+    ex = references.extract(config, domains={"fan", "button", "sensor"})
+    world = analysis.World(
+        states={"button.snoo_start": "unknown", "sensor.generator_oil": "unknown"},
+        entities={
+            "fan.winix_living": {"id": "a", "platform": "winix", "disabled": True, "labels": {"parked"}},
+            "fan.winix_dining": {"id": "b", "platform": "winix", "disabled": True, "labels": set()},
+        },
+        devices={
+            "repo": {"name": "Control Room", "integrations": ["marketplace"]},
+            "self": {"name": "Control Room", "integrations": ["control_room"]},
+            "plug": {"name": "Christmas Tree", "integrations": ["mqtt"]},
+        },
+        parked={"fan.winix_living"},
+    )
+    report = analysis.analyze(ex, world, baseline={"devices": [], "refs": {}}, memory={}, renames={}, settings={}, templates=None)
+    assert [d["entity_id"] for d in report["disabled"]] == ["fan.winix_dining"]
+    assert [u["entity_id"] for u in report["unavailable"]] == ["sensor.generator_oil"]
+    assert [d["id"] for d in report["new_devices"]] == ["plug"]
+    assert report["counts"]["missing"] == 0
+
+
 def test_parked_condition_is_exact() -> None:
     assert analysis.is_parked_condition({"condition": "state", "entity": "x.y", "state_not": ["unknown", "unavailable"]}, "x.y")
     assert not analysis.is_parked_condition({"condition": "state", "entity": "x.y", "state_not": ["unavailable"]}, "x.y")

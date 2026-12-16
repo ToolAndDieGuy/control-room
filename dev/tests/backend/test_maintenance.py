@@ -6,7 +6,7 @@ from pathlib import Path
 
 from helpers import setup_control_room, unload
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, entity_registry as er, label_registry as lr
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
 
 DASHBOARD = {
@@ -135,6 +135,39 @@ async def test_baseline_accept_then_new_devices_and_legacy_import(hass: HomeAssi
     assert report["new_devices"][0]["name"] == "Garage plug"
 
     await ws.send_json_auto_id({"type": "control_room/maintenance/baseline", "action": "add_devices", "device_ids": [device.id]})
+    msg = await ws.receive_json()
+    assert msg["success"] and msg["result"]["counts"]["new_devices"] == 0
+    await unload(hass, entry)
+
+
+async def test_child_devices_are_devices_too(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    """Since 2026.12 the parts of a device (the endpoints of a multi-channel relay) are child devices, kept apart from
+    registry.devices; they are found, named after their parent, and in its area unless they have their own."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await setup_control_room(hass, config=DASHBOARD)
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "control_room/maintenance/baseline", "action": "accept"})
+    assert (await ws.receive_json())["success"]
+
+    other = MockConfigEntry(domain="zwave_js", title="Z-Wave")
+    other.add_to_hass(hass)
+    registry = dr.async_get(hass)
+    garage = ar.async_get(hass).async_get_or_create("Garage")
+    parent = registry.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("zwave_js", "node-12")}, name="Driveway alarm relay", model="ZEN16"
+    )
+    registry.async_update_device(parent.id, area_id=garage.id)
+    child = registry.async_get_or_create_child(
+        config_entry_id=other.entry_id, identifiers={("zwave_js", "node-12-ep1")}, name="Relay 1", parent_device_id=parent.id
+    )
+    report = await _report(ws)
+    new = {d["id"]: d for d in report["new_devices"]}
+    assert set(new) == {parent.id, child.id}
+    assert new[child.id]["name"] == "Driveway alarm relay Relay 1"
+    assert (new[child.id]["area"], new[child.id]["model"], new[child.id]["integrations"]) == ("Garage", "ZEN16", ["zwave_js"])
+
+    # accepting takes child devices into the baseline too
+    await ws.send_json_auto_id({"type": "control_room/maintenance/baseline", "action": "accept"})
     msg = await ws.receive_json()
     assert msg["success"] and msg["result"]["counts"]["new_devices"] == 0
     await unload(hass, entry)

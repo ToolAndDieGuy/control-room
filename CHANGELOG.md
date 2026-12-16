@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1 (2026-12-15)
+
+Fixes from the first run on a real dashboard (HA 2026.12.2).
+
+- Ids built at render time are no longer reported missing: a quoted prefix joined with `~` or `+`
+  (`'sensor.storage_' ~ pool ~ '_storage_usage_percentage'`) isn't a reference, and only ids Home Assistant would accept
+  count (no leading, trailing or doubled underscores). The real ids are still found by rendering the template.
+- Child devices (2026.12: the endpoints of multi-channel devices, such as a Z-Wave relay's Relay 1 and Relay 2) are
+  checked as devices: named after their parent, in its area unless they have their own, with its model.
+- Marketplace's per-repository devices and Control Room's own device are never reported as new devices.
+- Parked entities are left out of the disabled list, as they already were from the unavailable list.
+- "unknown" on a button, scene, event or other stateless entity only means it was never used, so it isn't listed as
+  unavailable.
+
 ## 0.1.0 (2026-12-15)
 
 First build.
