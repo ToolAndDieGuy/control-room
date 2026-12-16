@@ -1,0 +1,18 @@
+{
+  "id": "my-cards",
+  "name": "My cards",
+  "version": "1.0.0",
+  "description": "A starting point for your own Control Room card library.",
+  "author": "you",
+  "entry": "index.js",
+  "cards": [
+    {
+      "type": "my-hello-card",
+      "name": "Hello",
+      "description": "Shows an entity, a live template, and asks the coordinator for a toast when tapped."
+    }
+  ],
+  "permissions": ["ha.subscribeTemplate", "notify.toast"],
+  "listens": [],
+  "enabled": true
+}

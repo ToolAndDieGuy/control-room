@@ -1,0 +1,50 @@
+"""Constants for Control Room."""
+
+from __future__ import annotations
+
+from typing import Final
+
+DOMAIN: Final = "control_room"
+NAME: Final = "Control Room"
+
+# The sidebar page (admins only). Not "control-room": that is the dashboard it manages.
+PANEL_URL: Final = "control-room-center"
+PANEL_TITLE: Final = "Control Room Center"
+PANEL_ICON: Final = "mdi:view-dashboard-edit"
+WEBCOMPONENT: Final = "control-room-panel"
+
+# Every frontend file is served under a content hash, so browsers may cache them for good and an update never mixes
+# old and new modules: /control_room_static/v/<digest>/...
+STATIC_V_URL: Final = "/control_room_static/v"
+# Small generated modules, never cached: the loader every frontend page runs, and the stable SDK address card
+# libraries import (it re-exports the current versioned SDK).
+LOADER_URL: Final = "/control_room/loader.js"
+SDK_URL: Final = "/control_room/sdk.js"
+# Files of the card libraries kept in /config/control_room/libraries/: /control_room/lib/<id>/<digest>/<path>
+LIB_URL: Final = "/control_room/lib"
+
+PANEL_FILE: Final = "panel/control-room-panel.js"
+RUNTIME_FILE: Final = "core/runtime.js"
+SDK_FILE: Final = "sdk/index.js"
+
+CONF_DASHBOARD: Final = "dashboard"
+DEFAULT_DASHBOARD: Final = "control-room"
+
+# /config/control_room/: the person's own files (card libraries, dashboard backups). In Home Assistant's backups.
+USER_DIR: Final = "control_room"
+LIBRARIES_DIR: Final = "libraries"
+BACKUPS_DIR: Final = "backups"
+
+STORE_SETTINGS: Final = f"{DOMAIN}.settings"
+STORE_MAINTENANCE: Final = f"{DOMAIN}.maintenance"
+
+SIGNAL_REPORT: Final = f"{DOMAIN}_report"
+SIGNAL_SETTINGS: Final = f"{DOMAIN}_settings"
+
+# Maintenance timing
+SCAN_COOLDOWN: Final = 10.0  # seconds: registry changes come in bursts
+STARTUP_DELAY: Final = 60.0  # seconds after Home Assistant has started, so integrations have loaded their entities
+TEMPLATE_BUDGET: Final = 30.0  # seconds of rendering per template check, at most
+HISTORY_KEEP: Final = 30
+
+PARKED_STATES: Final = ("unavailable", "unknown")

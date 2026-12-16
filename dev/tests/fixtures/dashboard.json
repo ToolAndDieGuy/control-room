@@ -1,0 +1,54 @@
+{
+  "title": "Control Room",
+  "views": [
+    {
+      "title": "Overview",
+      "path": "overview",
+      "type": "sections",
+      "badges": [{ "type": "entity", "entity": "switch.christmas_1_switch" }],
+      "sections": [
+        {
+          "type": "grid",
+          "cards": [
+            { "type": "heading", "heading": "Status" },
+            { "type": "tile", "entity": "sensor.power_main", "grid_options": { "columns": 6 } },
+            {
+              "type": "tile",
+              "entity": "fan.living_room_winix",
+              "visibility": [{ "condition": "state", "entity": "fan.living_room_winix", "state_not": ["unavailable", "unknown"] }]
+            },
+            { "type": "tile", "entity": "switch.kitchen_christmas_lights_switch" },
+            { "type": "tile", "entity": "sensor.old_name_temperature" },
+            {
+              "type": "markdown",
+              "content": "Power {{ states('sensor.power_main') }} W, generator {{ states.sensor.generator_status.state }}, guest {{ states('sensor.' ~ 'dynamic_guest' ~ '_status') }}"
+            },
+            { "type": "custom:mushroom-template-card", "entity": "sensor.power_main", "primary": "{{ states('sensor.removed_thing') }}" }
+          ]
+        },
+        {
+          "type": "grid",
+          "cards": [
+            { "type": "vertical-stack", "cards": [{ "type": "tile", "entity": "switch.christmas_1_switch" }] },
+            { "type": "entities", "entities": ["light.porch", { "entity": "sensor.removed_thing" }] },
+            {
+              "type": "markdown",
+              "content": "{% set refs = ['sensor.power_main', 'sensor.gone_forever'] %}{% set known = ['device_a', 'device_b'] %}{% set synced = ['fan.living_room_winix'] %}Dashboard self-check"
+            }
+          ]
+        }
+      ]
+    },
+    { "title": "Power", "path": "power", "cards": [{ "type": "tile", "entity": "sensor.power_main" }] },
+    {
+      "title": "Generator",
+      "path": "generator",
+      "subview": true,
+      "back_path": "/control-room/power",
+      "type": "sections",
+      "sections": [
+        { "type": "grid", "cards": [{ "type": "markdown", "content": "{{ states | selectattr('state', 'eq', 'unavailable') | list | count }} unavailable" }] }
+      ]
+    }
+  ]
+}

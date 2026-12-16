@@ -1,0 +1,13 @@
+scan:
+  fields:
+    templates:
+      default: false
+      selector:
+        boolean:
+backup_dashboard:
+  fields:
+    reason:
+      default: scheduled
+      example: nightly
+      selector:
+        text:

@@ -1,0 +1,71 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Control Room",
+        "description": "Choose the dashboard Control Room manages. It stays a normal dashboard: Control Room adds the Control Room Center to the sidebar (administrators only), card libraries, and a maintenance check that keeps `sensor.control_room_maintenance` current. You can change the dashboard later on the Center's Settings page.",
+        "data": {
+          "dashboard": "Dashboard"
+        },
+        "data_description": {
+          "dashboard": "Its address (url path), e.g. control-room."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Control Room is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "maintenance": {
+        "name": "Maintenance",
+        "state_attributes": {
+          "status": { "name": "Status" },
+          "dashboard": { "name": "Dashboard" },
+          "missing": { "name": "Missing entities" },
+          "renamed": { "name": "Renamed entities" },
+          "new_devices": { "name": "New devices" },
+          "parked_to_hide": { "name": "Parked tiles to hide" },
+          "parked_to_show": { "name": "Parked tiles to show" },
+          "unavailable": { "name": "Unavailable entities" },
+          "template_errors": { "name": "Template errors" },
+          "slow_templates": { "name": "Slow templates" },
+          "refs": { "name": "Referenced entities" },
+          "baseline": { "name": "Baseline" },
+          "last_scan": { "name": "Last scan" }
+        }
+      }
+    }
+  },
+  "services": {
+    "scan": {
+      "name": "Scan the dashboard",
+      "description": "Runs the maintenance check of the managed dashboard now and updates sensor.control_room_maintenance.",
+      "fields": {
+        "templates": {
+          "name": "Render templates",
+          "description": "Also render every template of the dashboard again (errors, slow templates, scans of all states)."
+        }
+      }
+    },
+    "backup_dashboard": {
+      "name": "Back up the dashboard",
+      "description": "Saves a copy of the managed dashboard's config in /config/control_room/backups/.",
+      "fields": {
+        "reason": {
+          "name": "Reason",
+          "description": "A few words kept with the backup, e.g. nightly."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Control Room is not loaded."
+    },
+    "dashboard_not_found": {
+      "message": "The dashboard {dashboard} has no config to back up."
+    }
+  }
+}

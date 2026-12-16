@@ -1,0 +1,17 @@
+{
+  "entity": {
+    "sensor": {
+      "maintenance": {
+        "default": "mdi:clipboard-check-outline"
+      }
+    }
+  },
+  "services": {
+    "scan": {
+      "service": "mdi:magnify-scan"
+    },
+    "backup_dashboard": {
+      "service": "mdi:content-save-all-outline"
+    }
+  }
+}

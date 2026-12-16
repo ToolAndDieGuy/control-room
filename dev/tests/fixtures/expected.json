@@ -1,0 +1,17 @@
+{
+  "parked": ["switch.christmas_1_switch", "switch.kitchen_christmas_lights_switch"],
+  "to_hide": ["views.0.badges.0", "views.0.sections.0.cards.3", "views.0.sections.1.cards.0.cards.0"],
+  "to_show": ["views.0.sections.0.cards.2"],
+  "static_refs": [
+    "fan.living_room_winix",
+    "light.porch",
+    "sensor.generator_status",
+    "sensor.old_name_temperature",
+    "sensor.power_main",
+    "sensor.removed_thing",
+    "switch.christmas_1_switch",
+    "switch.kitchen_christmas_lights_switch"
+  ],
+  "legacy_self_check": "views.0.sections.1.cards.2",
+  "templates": 3
+}

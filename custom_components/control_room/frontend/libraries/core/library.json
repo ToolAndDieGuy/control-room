@@ -1,0 +1,32 @@
+{
+  "id": "core",
+  "name": "Control Room Core",
+  "version": "0.1.0",
+  "description": "The cards that come with Control Room: the maintenance card and the ISA-101 level frame that colours any card (Home Assistant's own, Mushroom, ...) only when it's abnormal.",
+  "author": "ToolAndDieGuy",
+  "entry": "index.js",
+  "cards": [
+    {
+      "type": "cr-maintenance-card",
+      "name": "Control Room maintenance",
+      "description": "The dashboard self-check: drift, renames, new devices, parked tiles and templates, with one-tap fixes for administrators."
+    },
+    {
+      "type": "cr-level-frame",
+      "name": "Control Room level frame",
+      "description": "Wraps any card and marks it blue, amber or red (advisory, warning, alarm) from a template or an entity; grey (normal) shows nothing."
+    }
+  ],
+  "permissions": [
+    "maintenance.scan",
+    "maintenance.plan",
+    "maintenance.syncParked",
+    "nav.go",
+    "notify.toast",
+    "notify.confirm",
+    "ha.subscribeTemplate",
+    "cards.create"
+  ],
+  "listens": [],
+  "enabled": true
+}

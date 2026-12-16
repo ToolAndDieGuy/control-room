@@ -1,0 +1,17 @@
+{
+  "name": "control-room-dev",
+  "private": true,
+  "description": "Development and test tools for Control Room. Not part of the integration: the Marketplace installs only custom_components/control_room.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "vendor": "node dev/build-vendor.mjs",
+    "check": "node dev/check-boundaries.mjs",
+    "test": "node dev/check-boundaries.mjs && node --test dev/tests/js/"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "lit": "3.3.3",
+    "playwright": "1.63.0"
+  }
+}
