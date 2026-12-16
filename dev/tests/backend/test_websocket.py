@@ -58,7 +58,7 @@ async def test_card_libraries_found_listed_and_served(hass: HomeAssistant, hass_
     assert libs["broken"]["error"] and libs["broken"]["enabled"] is False
 
     client = await hass_client()
-    loader = await (await client.get("/control_room/loader.js")).text()
+    loader = await (await client.get("/api/control_room/loader.js")).text()
     assert '"id": "my-cards"' in loader and '"id": "core"' in loader and "broken" not in loader
     url = libs["my-cards"]["url"]
     resp = await client.get(url)
@@ -71,7 +71,7 @@ async def test_card_libraries_found_listed_and_served(hass: HomeAssistant, hass_
 
     msg = await _call(ws, {"type": "control_room/libraries/set_enabled", "library_id": "my-cards", "enabled": False})
     assert msg["success"] and not {i["folder"]: i for i in msg["result"]}["my-cards"]["enabled"]
-    loader = await (await client.get("/control_room/loader.js")).text()
+    loader = await (await client.get("/api/control_room/loader.js")).text()
     assert '"id": "my-cards"' not in loader
 
     sdk = await (await client.get("/control_room/sdk.js")).text()

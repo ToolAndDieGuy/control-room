@@ -258,7 +258,7 @@ async def main() -> int:
         done = http("POST", f"/api/config/config_entries/flow/{flow['flow_id']}", {"dashboard": "control-room"}, access)
         check(done.get("type") == "create_entry", "Control Room added")
         for _ in range(60):  # the entry is set up after the flow answers
-            with urllib.request.urlopen(BASE + "/control_room/loader.js", timeout=10) as resp:
+            with urllib.request.urlopen(BASE + "/api/control_room/loader.js", timeout=10) as resp:
                 if b"runtime.boot" in resp.read():
                     break
             await asyncio.sleep(0.5)

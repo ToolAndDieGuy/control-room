@@ -17,9 +17,15 @@ WEBCOMPONENT: Final = "control-room-panel"
 # old and new modules: /control_room_static/v/<digest>/...
 STATIC_V_URL: Final = "/control_room_static/v"
 # Small generated modules, never cached: the loader every frontend page runs, and the stable SDK address card
-# libraries import (it re-exports the current versioned SDK).
-LOADER_URL: Final = "/control_room/loader.js"
+# libraries import (it re-exports the current versioned SDK). The loader lives under /api/ because Home Assistant's
+# service worker hands out every other same-origin file from its cache first (stale-while-revalidate), which would run
+# the previous loader once after each update; /api/ it always fetches from the network. The old address still works.
+LOADER_URL: Final = "/api/control_room/loader.js"
+LEGACY_LOADER_URL: Final = "/control_room/loader.js"
 SDK_URL: Final = "/control_room/sdk.js"
+# How many earlier versions of the frontend files stay served: a page that got a cached SDK (or loader) from the
+# service worker once after an update still gets earlier files only, never a mix.
+KEEP_PREVIOUS_FRONTENDS: Final = 2
 # Files of the card libraries kept in /config/control_room/libraries/: /control_room/lib/<id>/<digest>/<path>
 LIB_URL: Final = "/control_room/lib"
 

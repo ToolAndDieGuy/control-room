@@ -2,11 +2,14 @@
 
 - `/control_room_static/v/<digest>/...`: every file under frontend/, served from a copy in Home Assistant's cache folder
   under the first ten hex digits of their combined SHA-256. Relative imports resolve under the same prefix, so a
-  browser may cache the files for good, and after an update (before the restart) a page asking for the old digest
-  still gets old files only, never a mix.
-- `/control_room/loader.js`: generated on every request and never cached. Added to every frontend page
-  (`add_extra_js_url`), it starts the runtime and loads the enabled card libraries. Enabling a library or updating
-  the integration only needs a browser refresh.
+  browser may cache the files for good, and a page asking for an earlier digest (before the restart, or once after it
+  from the service worker's cache) gets earlier files only, never a mix: the copies of the last
+  KEEP_PREVIOUS_FRONTENDS versions stay served.
+- `/api/control_room/loader.js` (also at `/control_room/loader.js`): generated on every request and never cached.
+  Added to every frontend page (`add_extra_js_url`), it starts the runtime and loads the enabled card libraries.
+  Enabling a library or updating the integration only needs a browser refresh. It's under /api/ because Home
+  Assistant's service worker fetches /api/ from the network and hands out every other same-origin file from its cache
+  first.
 - `/control_room/sdk.js`: generated, never cached; re-exports the current SDK, so libraries import one stable address.
 - `/control_room/lib/<id>/<digest>/<path>`: files of the libraries in /config/control_room/libraries/, served only
   from the index made when they were scanned (nothing else on disk can be reached through it).
@@ -20,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 
 from aiohttp import web
@@ -27,16 +31,33 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
-from .const import DOMAIN, LIB_URL, LOADER_URL, PANEL_URL, RUNTIME_FILE, SDK_FILE, SDK_URL, STATIC_V_URL
+from .const import (
+    DOMAIN,
+    KEEP_PREVIOUS_FRONTENDS,
+    LEGACY_LOADER_URL,
+    LIB_URL,
+    LOADER_URL,
+    PANEL_URL,
+    RUNTIME_FILE,
+    SDK_FILE,
+    SDK_URL,
+    STATIC_V_URL,
+)
 from .data import DATA_KEY, SERVED_KEY, VIEWS_KEY, ControlRoomData
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 IMMUTABLE = "public, max-age=31536000, immutable"
 NO_STORE = "no-store"
+DIGEST = re.compile(r"^[0-9a-f]{10}$")
 
 
-def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path]:
-    """Copy frontend/ into the cache folder under its content digest (whole or not at all); drop unused copies."""
+def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path, list[tuple[str, Path]]]:
+    """Copy frontend/ into the cache folder under its content digest (whole or not at all).
+
+    Returns the digest, its folder, and the copies of the last KEEP_PREVIOUS_FRONTENDS other versions (newest first),
+    which stay so pages still asking for them get whole earlier versions. Older copies and leftovers are dropped;
+    `keep` (the digests this run already serves) is never touched.
+    """
     cache.mkdir(parents=True, exist_ok=True)
     digest_of = hashlib.sha256()
     files: dict[str, bytes] = {}
@@ -53,10 +74,21 @@ def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path]:
             (part / rel).parent.mkdir(parents=True, exist_ok=True)
             (part / rel).write_bytes(body)
         part.replace(dest)
-    for old in cache.iterdir():
-        if old.name not in keep | {digest}:
-            shutil.rmtree(old, ignore_errors=True)
-    return digest, dest
+    current = keep | {digest}
+    earlier: list[Path] = []
+    for item in cache.iterdir():
+        if item.name in current:
+            continue
+        if item.is_dir() and DIGEST.match(item.name):
+            earlier.append(item)
+        elif item.is_dir():
+            shutil.rmtree(item, ignore_errors=True)  # an interrupted copy (.part) or anything else
+        else:
+            item.unlink(missing_ok=True)
+    earlier.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in earlier[KEEP_PREVIOUS_FRONTENDS:]:
+        shutil.rmtree(old, ignore_errors=True)
+    return digest, dest, [(p.name, p) for p in earlier[:KEEP_PREVIOUS_FRONTENDS]]
 
 
 class FrontendServer:
@@ -76,10 +108,13 @@ class FrontendServer:
         """Make the snapshot, serve it, and register the views once per run."""
         served = self.hass.data.setdefault(SERVED_KEY, set())
         cache = Path(self.hass.config.cache_path(DOMAIN))
-        self.digest, self.root = await self.hass.async_add_executor_job(_snapshot, cache, set(served))
-        if self.digest not in served:
-            await self.hass.http.async_register_static_paths([StaticPathConfig(self.base, str(self.root), True)])
-            served.add(self.digest)
+        self.digest, self.root, earlier = await self.hass.async_add_executor_job(_snapshot, cache, set(served))
+        new = [(digest, root) for digest, root in [(self.digest, self.root), *earlier] if digest not in served]
+        if new:
+            await self.hass.http.async_register_static_paths(
+                [StaticPathConfig(f"{STATIC_V_URL}/{digest}", str(root), True) for digest, root in new]
+            )
+            served.update(digest for digest, _ in new)
         if not self.hass.data.get(VIEWS_KEY):
             self.hass.http.register_view(LoaderView())
             self.hass.http.register_view(SdkView())
@@ -109,9 +144,10 @@ def render_loader(data: ControlRoomData) -> str:
 
 
 class LoaderView(HomeAssistantView):
-    """GET /control_room/loader.js"""
+    """GET /api/control_room/loader.js (and the address it had before 0.1.2)."""
 
     url = LOADER_URL
+    extra_urls = [LEGACY_LOADER_URL]
     name = "control_room:loader"
     requires_auth = False
 

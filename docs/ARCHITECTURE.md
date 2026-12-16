@@ -80,7 +80,7 @@ Only three places import module files, and only to hand them to the coordinator:
 |---|---|
 | `core/runtime.js` | the services (granting `host` to `ha` only) |
 | `panel/control-room-panel.js` | the Center's pages, as each is first opened |
-| the loader (`/control_room/loader.js`) | the enabled card libraries, with the permissions from their manifests |
+| the loader (`/api/control_room/loader.js`) | the enabled card libraries, with the permissions from their manifests |
 
 ### Checked in the tests too
 
@@ -100,9 +100,14 @@ Only three places import module files, and only to hand them to the coordinator:
 
 ## One runtime per tab, on every page
 
-`/control_room/loader.js` is added to every frontend page (`frontend.add_extra_js_url`). It's generated on each
+`/api/control_room/loader.js` is added to every frontend page (`frontend.add_extra_js_url`). It's generated on each
 request and never cached. It starts the runtime and imports the enabled card libraries, so a library's cards work on
 any dashboard and talk to the same coordinator as the Center. Starting is cheap: services do no work until asked.
+
+It's under `/api/` on purpose: Home Assistant's service worker hands out every other same-origin file from its cache
+first and refreshes it in the background (stale-while-revalidate), so at any other address the first page after an
+update would run the previous loader. `/api/` it always fetches from the network. The old address,
+`/control_room/loader.js`, still works.
 
 Whoever has Home Assistant's `hass` object passes it on (`runtime.setHass`): the Center and every Control Room card
 do this. The `ha` service is the only one that keeps it.
@@ -110,8 +115,10 @@ do this. The `ha` service is the only one that keeps it.
 ## Serving and caching
 
 - Every file under `frontend/` is served from `/control_room_static/v/<digest>/`. That's a copy in Home Assistant's
-  cache folder under the files' combined hash, with immutable caching. Relative imports stay under the same digest,
-  so an update never mixes old and new modules, even before a restart.
+  cache folder under the files' combined hash, which browsers may cache for a month. Relative imports stay under the same digest,
+  so an update never mixes old and new modules, even before a restart. The copies of the last two earlier versions
+  stay served too: a page that gets the previous SDK from the service worker's cache once after an update still gets
+  a whole earlier version.
 - Your libraries in `/config/control_room/libraries/<folder>/` are served from
   `/control_room/lib/<id>/<digest>/...`, only from the index made when they were scanned. Nothing else on disk is
   reachable, and only listed file types are served.

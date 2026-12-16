@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 (2026-12-15)
+
+- The loader every page runs moved to `/api/control_room/loader.js` (the old address still works). Home Assistant's
+  service worker hands out other same-origin files from its cache first, so the first page after an update ran the
+  previous loader (seen as the runtime reporting the old version); `/api/` it always fetches from the network.
+- The copies of the last two earlier versions of the frontend files stay served, so a page that gets the previous SDK
+  from the service worker once after an update still gets a whole earlier version instead of missing files.
+
 ## 0.1.1 (2026-12-15)
 
 Fixes from the first run on a real dashboard (HA 2026.12.2).
