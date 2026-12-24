@@ -16,6 +16,7 @@ const ROWS = [
   { key: "new_devices", label: "New devices", level: "advisory" },
   { key: "parked", label: "Tiles waiting to hide or show", level: "advisory" },
   { key: "template_errors", label: "Cards with an error", level: "warning" },
+  { key: "heavy_templates", label: "Cards that can freeze Home Assistant", level: "warning" },
   { key: "slow_templates", label: "Slow cards", level: "advisory" },
   { key: "unavailable", label: "Not reporting", level: "advisory", info: true },
 ];
@@ -64,7 +65,13 @@ export class MaintenanceCard extends ControlRoomCard {
     const drift = Number(state.state);
     const counts = { ...a, parked: (a.parked_to_hide ?? 0) + (a.parked_to_show ?? 0) };
     const known = Number.isFinite(drift);
-    const level = !known ? "normal" : a.missing || a.renamed || a.template_errors ? "warning" : drift > 0 ? "advisory" : "normal";
+    const level = !known
+      ? "normal"
+      : a.missing || a.renamed || a.template_errors || a.heavy_templates
+        ? "warning"
+        : drift > 0
+          ? "advisory"
+          : "normal";
     const shown = ROWS.filter((row) => (counts[row.key] ?? 0) > 0);
     return html`
       <ha-card class=${level}>

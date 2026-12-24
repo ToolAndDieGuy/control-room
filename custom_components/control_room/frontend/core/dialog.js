@@ -18,6 +18,7 @@ const STYLE = `
   button { font: inherit; font-weight: 500; border-radius: 20px; padding: 8px 18px; cursor: pointer; border: 1px solid var(--divider-color, #ccc);
     background: transparent; color: var(--primary-text-color); position: relative; overflow: hidden; }
   button.confirm { background: var(--primary-color, #03a9f4); border-color: transparent; color: var(--text-primary-color, #fff); }
+  @supports (color: oklch(from red l c h)) { button.confirm { color: oklch(from var(--primary-color, #03a9f4) clamp(0, (0.72 - l) * 1000, 1) 0 0); } }
   button.confirm.danger { background: var(--error-color, #db4437); }
   button.confirm .fill { position: absolute; inset: 0; width: 0; background: rgba(255, 255, 255, 0.35); }
   button.confirm.holding .fill { width: 100%; transition: width ${HOLD_MS}ms linear; }

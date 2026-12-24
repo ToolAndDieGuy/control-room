@@ -17,6 +17,7 @@ const WIDTHS = [
 class BoardInspector extends LitElement {
   static properties = {
     ctx: { attribute: false },
+    still: { type: String },
     hass: { attribute: false },
     config: { attribute: false },
     path: { type: String },
@@ -45,7 +46,13 @@ class BoardInspector extends LitElement {
       ${panelHead(this, cardName(card, nameOf), `${badge ? "Badge" : typeName(card?.type)} in ${at.place}`)}
       ${
         this.phone && !this.problems?.length
-          ? html`<cr-live-card .ctx=${this.ctx} .hass=${this.hass} .config=${card} .kind=${badge ? "badge" : "card"}></cr-live-card>`
+          ? html`<cr-live-card
+              .ctx=${this.ctx}
+              .hass=${this.hass}
+              .config=${card}
+              .kind=${badge ? "badge" : "card"}
+              .still=${this.still}
+            ></cr-live-card>`
           : nothing
       }
       ${

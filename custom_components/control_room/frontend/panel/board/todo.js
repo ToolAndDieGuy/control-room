@@ -13,6 +13,7 @@ const LABEL = {
   gone: ["Needs fixing", "warning"],
   renamed: ["Needs fixing", "warning"],
   error: ["Needs fixing", "warning"],
+  heavy: ["Needs fixing", "warning"],
   parked: ["Put away", "advisory"],
   device: ["New device", "advisory"],
   background: ["Background", ""],
@@ -25,6 +26,7 @@ class BoardTodo extends LitElement {
     config: { attribute: false },
     items: { attribute: false },
     notes: { attribute: false },
+    stills: { attribute: false },
     parked: { attribute: false }, // [{entity_id, state, tiles, hidden}]
     backups: { attribute: false },
     chosen: { type: String }, // an item's id
@@ -51,6 +53,7 @@ class BoardTodo extends LitElement {
       case "renamed":
         return b({ primary: true, icon: "mdi:check", label: `Update ${n}`, run: () => this._do("rename", item) });
       case "error":
+      case "heavy":
         return b({ primary: true, icon: "mdi:pencil", label: "Edit the card", run: () => this._do("edit", item) });
       case "parked":
         return b({
@@ -99,6 +102,7 @@ class BoardTodo extends LitElement {
                   .hass=${this.hass}
                   .config=${card}
                   .label=${cardName(card, namer(this.hass?.states))}
+                  .still=${this.stills?.get(item.cards[0])}
                 ></cr-live-card>
               </div>
               <button class="btn plain" @click=${() => this._do("show", item)}>

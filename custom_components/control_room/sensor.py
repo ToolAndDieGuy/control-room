@@ -23,6 +23,7 @@ ATTR_COUNTS = (
     "unavailable",
     "template_errors",
     "slow_templates",
+    "heavy_templates",
     "refs",
 )
 

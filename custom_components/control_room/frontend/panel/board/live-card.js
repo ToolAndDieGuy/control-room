@@ -13,6 +13,7 @@ class LiveCard extends LitElement {
     config: { attribute: false },
     kind: { type: String }, // card | badge
     label: { type: String },
+    still: { type: String }, // why the real card isn't drawn: a stand-in says it instead
     fit: { type: Boolean, reflect: true }, // fill the height the grid gives it
     _el: { state: true },
     _error: { state: true },
@@ -28,6 +29,7 @@ class LiveCard extends LitElement {
       ([entry]) => {
         if (!entry.isIntersecting) return;
         this._seen.disconnect();
+        this._near = true;
         this._make();
       },
       { rootMargin: "300px" },
@@ -48,7 +50,7 @@ class LiveCard extends LitElement {
   }
 
   async _make() {
-    if (this._making || !this.ctx) return;
+    if (this._making || !this.ctx || this.still) return;
     this._making = true;
     try {
       const { element } = await this.ctx.request(
@@ -57,6 +59,7 @@ class LiveCard extends LitElement {
         { timeout: 70000 },
       );
       const report = () => this._grid(element);
+      if (this.still) return;
       element.addEventListener("card-updated", report);
       this._el = element;
       await this.updateComplete;
@@ -95,12 +98,22 @@ class LiveCard extends LitElement {
     if (stage && this._settled) this._empty = stage.getBoundingClientRect().height < 8 || stage.scrollHeight < 8;
   }
 
+  willUpdate(changed) {
+    if (changed.has("still") && this.still) {
+      this._el = undefined; // taken out of the page, it stops asking Home Assistant for anything
+      this._making = this._settled = this._empty = false;
+      this._drawn = undefined;
+    }
+  }
+
   updated(changed) {
+    if (changed.has("still") && !this.still && this._near) this._make();
     if (changed.has("hass") || changed.has("config")) this._sync();
   }
 
   render() {
     const type = typeName(typeof this.config === "string" ? "badge" : this.config?.type);
+    if (this.still) return html`<div class="stand-in">${this.label || type}<small>${this.still}</small></div>`;
     return html`${this._error ? html`<div class="stand-in">${this.label || type}<small>${this._error}</small></div>` : nothing}
       ${!this._el && !this._error ? html`<div class="stand-in waiting">${this.label || type}</div>` : nothing}
       ${this._empty ? html`<div class="stand-in">${this.label || type}<small>Nothing to show right now</small></div>` : nothing}
@@ -123,6 +136,9 @@ class LiveCard extends LitElement {
     }
     .stage > * {
       display: block;
+    }
+    :host([fit]) .stand-in {
+      height: 100%;
     }
     .stand-in {
       display: grid;

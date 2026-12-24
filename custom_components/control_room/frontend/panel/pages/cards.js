@@ -10,22 +10,24 @@ export const tag = "cr-page-cards";
 export const definition = {
   id: "page:cards",
   description: "The Cards page: the cards in use, and the ones installed.",
-  requires: ["cards.*", "packs.*", "dashboard.load", "nav.*", "notify.*"],
+  requires: ["cards.*", "packs.*", "dashboard.load", "nav.*", "notify.*", "maintenance.report"],
   listens: ["dashboard.saved"],
 };
 
-/** Every top-level card by type: [{type, places: [path], example}], most used first. */
-function usedCards(config) {
+/** Every top-level card by type: [{type, places: [path], example}], most used first. Cards to avoid are no example. */
+function usedCards(config, avoid = new Set()) {
   const found = new Map();
   (config?.views ?? []).forEach((view, v) => {
     const lists = [["cards", view?.cards], ...(view?.sections ?? []).map((s, i) => [`sections.${i}.cards`, s?.cards])];
     for (const [at, cards] of lists) {
       (Array.isArray(cards) ? cards : []).forEach((card, i) => {
         if (typeof card?.type !== "string") return;
-        if (!found.has(card.type)) found.set(card.type, { type: card.type, places: [], example: card });
+        if (!found.has(card.type)) found.set(card.type, { type: card.type, places: [], example: null });
         const entry = found.get(card.type);
-        entry.places.push(`views.${v}.${at}.${i}`);
-        if (entry.example.visibility && !card.visibility) entry.example = card; // one that's always shown
+        const path = `views.${v}.${at}.${i}`;
+        entry.places.push(path);
+        if (avoid.has(path)) return;
+        if (!entry.example || (entry.example.visibility && !card.visibility)) entry.example = card; // one that's always shown
       });
     }
   });
@@ -56,6 +58,8 @@ class CardsPage extends CrPage {
 
   async load() {
     await this.run("Load", async () => {
+      const report = await this.request("maintenance.report").catch(() => null);
+      this.avoid = new Set((report?.templates?.heavy ?? []).map((x) => x.card)); // drawing one could freeze Home Assistant
       this.config = (await this.request("dashboard.load")).config;
     });
     await this.request("packs.ensureLoaded", {}, { timeout: 60000 }).catch(() => {});
@@ -74,11 +78,11 @@ class CardsPage extends CrPage {
 
   _used() {
     const nameOf = namer(this.hass?.states);
-    return usedCards(this.config).map((u) => {
+    return usedCards(this.config, this.avoid).map((u) => {
       const open = this.open === u.type;
       return html`<article class="surface used">
         <div class="example">
-          <cr-live-card .ctx=${this.ctx} .hass=${this.calm} .config=${u.example} .label=${cardName(u.example, nameOf)}></cr-live-card>
+          ${u.example ? html`<cr-live-card .ctx=${this.ctx} .hass=${this.calm} .config=${u.example} .label=${cardName(u.example, nameOf)}></cr-live-card>` : nothing}
         </div>
         <div class="words">
           <b>${typeName(u.type)}</b>
@@ -139,7 +143,7 @@ class CardsPage extends CrPage {
   }
 
   render() {
-    const used = this.config ? usedCards(this.config) : [];
+    const used = this.config ? usedCards(this.config, this.avoid) : [];
     return html`<div class="page">
       ${this.renderError()}
       <section>

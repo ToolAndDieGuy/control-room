@@ -242,6 +242,42 @@ async def building(page) -> None:
     check(section(await dashboard(page), "power", 0)[-1]["type"] == "markdown", "a text card is added from a +")
 
 
+async def freezing(page, access) -> None:
+    print("== a card that could freeze Home Assistant", flush=True)
+    http("POST", "/api/services/cr_test_devices/churn", {"seconds": 45}, access)
+    await page.wait_for_timeout(500)
+    before = await dashboard(page)
+    after = json.loads(json.dumps(before))
+    view = next(i for i, v in enumerate(after["views"]) if v["path"] == "power")
+    names = ",".join(f"'sensor.churn_{i}'" for i in range(10))
+    busy = (
+        "Busy {% for j in range(8) %}{% for i in range(90000) %}{% endfor %}{% endfor %}{% for s in ["
+        + names
+        + "] %}{{ states(s) }}{% endfor %}"
+    )
+    cards = after["views"][view]["sections"][0]["cards"]
+    cards.append({"type": "markdown", "title": "Busy card", "content": busy})
+    path = f"views.{view}.sections.0.cards.{len(cards) - 1}"
+    await page.goto(BASE + "/profile/general")
+    await ws(page, {"type": "lovelace/config/save", "url_path": "control-room", "config": after})
+    heavy = []
+    for _ in range(45):
+        report = (await ws(page, {"type": "control_room/maintenance/report"}))["result"]
+        heavy = [h["card"] for h in report["templates"]["heavy"]]
+        if heavy:
+            break
+        await page.wait_for_timeout(1000)
+    check(heavy == [path], f"it's found within a minute of being saved ({heavy})")
+    await board(page, "?view=power")
+    slot = page.locator(f"cr-board-canvas [data-path='{path}']")
+    check("Not drawn" in await text(page, f"cr-board-canvas [data-path='{path}'] cr-live-card"), "the board shows a stand-in for it")
+    check(await slot.locator("hui-card").count() == 0, "and doesn't ask Home Assistant for the real one")
+    check("can freeze Home Assistant" in await text(page, "cr-board-todo"), "it's in the to-do list")
+    await page.screenshot(path=f"{WORK}/shots/heavy.png")
+    await ws(page, {"type": "lovelace/config/save", "url_path": "control-room", "config": before})
+    await page.wait_for_timeout(1500)
+
+
 async def away_and_undo(page) -> None:
     print("== putting away, and undo", flush=True)
     start = await dashboard(page)
@@ -397,6 +433,7 @@ async def main() -> int:
         await away_and_undo(page)
         await pages(page)
         await itself(page)
+        await freezing(page, access)
         await layouts(page)
         mine = [e for e in errors if any(k in e.lower() for k in ("control-room", "control_room", "cr-", "coordinator", "library"))]
         print("\n== console errors", flush=True)

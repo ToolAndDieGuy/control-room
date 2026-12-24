@@ -187,11 +187,12 @@ def analyze(
         "template_errors": len(t.get("errors") or ()),
         "slow_templates": len(t.get("slow") or ()),
         "broad_templates": len(t.get("broad") or ()),
+        "heavy_templates": len(t.get("heavy") or ()),
         "refs": len(ex.refs),
     }
     counts["drift"] = counts["missing"] + counts["renamed"] + counts["new_devices"] + counts["parked_to_hide"] + counts["parked_to_show"]
     return {
-        "status": "attention" if counts["drift"] or counts["template_errors"] else "ok",
+        "status": "attention" if counts["drift"] or counts["template_errors"] or counts["heavy_templates"] else "ok",
         "counts": counts,
         "missing": missing[:LIST_LIMIT],
         "renamed": renamed[:LIST_LIMIT],

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1 (2026-12-24)
+
+- **Cards that can freeze Home Assistant are found and reported.** A big template that names many entities renders again,
+  in full, each time one of them changes, with no limit. With sensors that change every second, that can keep Home
+  Assistant busy for good. Control Room now measures this after the dashboard changes, puts such a card in To do, and
+  shows a stand-in on the Board instead of drawing it.
+- Tiles whose device is switched off in Home Assistant say so, instead of "Entity not found".
+- Cards on the Board fill the height they're given, as on the dashboard (activity lists no longer run over).
+- Text on buttons is black or white, whichever reads on the theme's main colour.
+- A section's pencil no longer covers a tile that sits beside its heading.
+
 ## 0.2.0 (2026-12-23)
 
 The Center is rebuilt around the dashboard itself.

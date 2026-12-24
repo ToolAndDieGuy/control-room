@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 const CORE = "../../../custom_components/control_room/frontend/core/";
 const { cardName, conditionsMet, describePath, namer, plainText, topCardPath, typeName } = await import(`${CORE}describe.js`);
 const { findText, insertCards, moveCard, planRemoval, replaceText, suggestSection } = await import(`${CORE}edits.js`);
-const { buildQueue, placesText, problemsByCard, suggestReplacements } = await import(`${CORE}queue.js`);
+const { buildQueue, placesText, problemsByCard, stillCards, suggestReplacements } = await import(`${CORE}queue.js`);
 const { buildCards, defaultRecipe, deviceEntities } = await import(`${CORE}recipes.js`);
 const { applyOps } = await import(`${CORE}transforms.js`);
 
@@ -246,4 +246,19 @@ test("a new device lands in house style, near its area", () => {
     suggestSection(config, (id) => id === "sensor.coop"),
     { view: 1, section: 0, score: 3 },
   );
+});
+
+test("a card that could freeze Home Assistant is a problem, and is never drawn live", () => {
+  const card = "views.1.sections.0.cards.4";
+  const report = {
+    counts: {},
+    disabled: [{ entity_id: "sensor.coop", uses: 1, paths: ["views.1.sections.0.cards.0.entity"] }],
+    templates: { heavy: [{ path: `${card}.content`, card, ms: 153.2, per_second: 24.04, load: 3.68 }] },
+  };
+  const { items, notes } = buildQueue(report, config, nameOf);
+  assert.equal(items[0].kind, "heavy");
+  assert.match(items[0].title, /can freeze Home Assistant\.$/);
+  assert.match(items[0].about, /24 times a second.*153 ms/);
+  assert.equal(problemsByCard(items).get(card).level, "warning");
+  assert.match(stillCards(items, notes, config).get(card), /^Not drawn/);
 });

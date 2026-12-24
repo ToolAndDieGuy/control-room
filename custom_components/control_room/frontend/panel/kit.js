@@ -10,9 +10,16 @@ export { formatAge, formatBytes, plural };
 export const kitStyles = css`
   :host {
     ${unsafeCSS(TOKENS_CSS)}
+    /* black or white, whichever reads on the theme's main colour */
+    --cr-on-primary: var(--text-primary-color, #fff);
     display: block;
     color: var(--primary-text-color);
     font-family: var(--ha-font-family-body, Roboto, sans-serif);
+  }
+  @supports (color: oklch(from red l c h)) {
+    :host {
+      --cr-on-primary: oklch(from var(--primary-color) clamp(0, (0.72 - l) * 1000, 1) 0 0);
+    }
   }
   .page {
     max-width: 1100px;
@@ -127,7 +134,7 @@ export const kitStyles = css`
   button.btn.primary {
     background: var(--primary-color);
     border-color: var(--primary-color);
-    color: var(--text-primary-color, #fff);
+    color: var(--cr-on-primary);
   }
   button.btn.primary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-color) 88%, #000);
@@ -338,7 +345,7 @@ export const kitStyles = css`
   }
   input[type="checkbox"].toggle:checked {
     border-color: var(--primary-color);
-    background: radial-gradient(circle at 27px 50%, var(--text-primary-color, #fff) 7px, var(--primary-color) 7.5px);
+    background: radial-gradient(circle at 27px 50%, var(--cr-on-primary) 7px, var(--primary-color) 7.5px);
   }
   input[type="checkbox"]:not(.toggle) {
     width: 20px;

@@ -7,11 +7,18 @@ dashboard: fixes are applied from the Center, through Home Assistant's own dashb
 Templates are rendered by Home Assistant's own engine, one at a time, yielding to the event loop between them and
 within a time budget, only when the dashboard changed or when asked: dashboard templates must stay bounded (a heavy
 one once stalled the event loop), so the check reports the slow ones and the ones that scan every state.
+
+Home Assistant limits how often a template that watches everything renders again (once a minute, or once a second for a
+domain), but not for the entities it names: each change of one of those renders the whole template at once. A big
+template that names hundreds of entities, some changing every second, can keep Home Assistant busy for good. So after
+rendering, the engine counts for a while how often the named entities change, and reports templates whose render time
+times that rate is too much of Home Assistant's time ("heavy").
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Callable, Iterator
 import contextlib
 from datetime import timedelta
@@ -21,7 +28,7 @@ import logging
 import time
 from typing import Any
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_LOVELACE_UPDATED, Platform
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_LOVELACE_UPDATED, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -37,7 +44,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
 from .. import lovelace_source
-from ..const import HISTORY_KEEP, SCAN_COOLDOWN, SIGNAL_REPORT, STARTUP_DELAY, TEMPLATE_BUDGET
+from ..const import HISTORY_KEEP, LOAD_LIMIT, LOAD_SAMPLE, SCAN_COOLDOWN, SIGNAL_REPORT, STARTUP_DELAY, TEMPLATE_BUDGET
 from ..store import ControlRoomStore
 from . import analysis, references
 
@@ -86,6 +93,10 @@ class MaintenanceEngine:
         # (dashboard hash, template results, entities the templates read)
         self._template_cache: tuple[str, dict[str, Any], dict[str, set[str]]] | None = None
         self._last_extraction: references.Extraction | None = None
+        # templates to measure: (where, text, ms, the entities it names), and what the last measurement said by text
+        self._to_measure: list[tuple[references.TemplateSite, float, frozenset[str]]] = []
+        self._heavy: dict[str, dict[str, float]] = {}
+        self._measuring: asyncio.Task[None] | None = None
         self._debouncer = Debouncer(hass, _LOGGER, cooldown=SCAN_COOLDOWN, immediate=False, function=self._async_debounced)
 
     # lifecycle ----------------------------------------------------------------------------------------------------
@@ -116,6 +127,9 @@ class MaintenanceEngine:
             with contextlib.suppress(ValueError):  # a listen_once that already fired
                 unsub()
         self._unsubs.clear()
+        if self._measuring is not None:
+            self._measuring.cancel()
+            self._measuring = None
         self._debouncer.async_shutdown()
         self._ready = False
 
@@ -242,6 +256,7 @@ class MaintenanceEngine:
         rendered = 0
         started = time.monotonic()
         partial = False
+        self._to_measure = []
         for site in ex.templates:
             if time.monotonic() - started > TEMPLATE_BUDGET:
                 partial = True
@@ -265,6 +280,8 @@ class MaintenanceEngine:
                 errors.append({"path": site.path, "card": site.card_path, "error": str(info.exception)[:ERROR_TEXT]})
             if ms >= slow_ms:
                 slow.append({"path": site.path, "card": site.card_path, "ms": round(ms, 1)})
+            if ms * len(info.entities) * 10 >= LOAD_LIMIT * 1000:  # too much if each of them changed ten times a second
+                self._to_measure.append((site, ms, frozenset(info.entities)))
             if info.all_states or info.domains:
                 broad.append(
                     {"path": site.path, "card": site.card_path, "all_states": bool(info.all_states), "domains": sorted(info.domains)[:12]}
@@ -281,11 +298,56 @@ class MaintenanceEngine:
             "errors": errors,
             "slow": slow,
             "broad": broad,
+            "heavy": self._heavy_list(ex),  # as measured last; measured again after this
             "warnings": warnings,
             "partial": partial,
             "duration_ms": round((time.monotonic() - started) * 1000),
         }
         return result, refs
+
+    def _heavy_list(self, ex: references.Extraction) -> list[dict[str, Any]]:
+        return [{"path": s.path, "card": s.card_path, **self._heavy[s.text]} for s in ex.templates if s.text in self._heavy]
+
+    @callback
+    def _measure_soon(self) -> None:
+        if self._measuring is not None:
+            self._measuring.cancel()
+            self._measuring = None
+        if self._to_measure:
+            self._measuring = self.hass.async_create_background_task(self._measure(self._to_measure), "control_room template load")
+        elif self._heavy:
+            self._heavy = {}
+
+    async def _measure(self, sites: list[tuple[references.TemplateSite, float, frozenset[str]]]) -> None:
+        """Count how often the entities the templates name change, and report the templates that take too much time."""
+        watched = frozenset().union(*(entities for _, _, entities in sites))
+        changes: Counter[str] = Counter()
+
+        @callback
+        def _changed(event: Event) -> None:
+            if (eid := event.data["entity_id"]) in watched:
+                changes[eid] += 1
+
+        unsub = self.hass.bus.async_listen(EVENT_STATE_CHANGED, _changed)
+        started = time.monotonic()
+        try:
+            await asyncio.sleep(LOAD_SAMPLE)
+        finally:
+            unsub()
+        seconds = max(time.monotonic() - started, 0.001)
+        heavy: dict[str, dict[str, float]] = {}
+        for site, ms, entities in sites:
+            rate = sum(changes[eid] for eid in entities) / seconds
+            if (load := rate * ms / 1000) >= LOAD_LIMIT:
+                heavy[site.text] = {"ms": round(ms, 1), "per_second": round(rate, 1), "load": round(load, 2)}
+        self._measuring = None
+        if heavy.keys() == self._heavy.keys():
+            return
+        self._heavy = heavy
+        async with self._lock:
+            if self._template_cache is not None and self._last_extraction is not None:
+                self._template_cache[1]["heavy"] = self._heavy_list(self._last_extraction)
+            await self._scan(False)
 
     def _no_config_report(self, url_path: str, reason: str) -> dict[str, Any]:
         return {
@@ -311,6 +373,7 @@ class MaintenanceEngine:
         if templates or self._template_cache is None or self._template_cache[0] != digest:
             result, template_refs = await self._render_templates(ex)
             self._template_cache = (digest, result, template_refs)
+            self._measure_soon()
         _, template_result, template_refs = self._template_cache
         for eid, paths in template_refs.items():
             for path in paths:

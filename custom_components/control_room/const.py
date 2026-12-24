@@ -50,6 +50,8 @@ SIGNAL_SETTINGS: Final = f"{DOMAIN}_settings"
 # Maintenance timing
 SCAN_COOLDOWN: Final = 10.0  # seconds: registry changes come in bursts
 STARTUP_DELAY: Final = 60.0  # seconds after Home Assistant has started, so integrations have loaded their entities
+LOAD_SAMPLE: Final = 20.0  # seconds of listening to how often the entities a template names change
+LOAD_LIMIT: Final = 0.25  # the share of Home Assistant's time one template may take before it's reported
 TEMPLATE_BUDGET: Final = 30.0  # seconds of rendering per template check, at most
 HISTORY_KEEP: Final = 30
 

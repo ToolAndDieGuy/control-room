@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+from unittest.mock import patch
 
 from helpers import setup_control_room, unload
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, label_registry as lr
 from pytest_homeassistant.common import MockConfigEntry
+
+ENGINE = "custom_components.control_room.maintenance.engine"
 
 DASHBOARD = {
     "views": [
@@ -217,4 +221,37 @@ async def test_history_has_no_row_for_a_device_dropping_off(hass: HomeAssistant,
     er.async_get(hass).async_remove(power)
     assert (await _report(ws))["counts"]["missing"] == 1
     assert len(engine.store.maintenance["history"]) == rows + 1
+    await unload(hass, entry)
+
+
+async def test_a_template_that_could_freeze_home_assistant_is_reported(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    fast = _entity(hass, "sensor", "traffic", "0")
+    calm = _entity(hass, "sensor", "calm", "0")
+    named = "{{ states | count }}{{ states('" + fast + "') }}"
+    cards = [{"type": "markdown", "content": named}, {"type": "markdown", "content": "{{ states('" + calm + "') }}"}]
+    with patch(f"{ENGINE}.LOAD_SAMPLE", 0.3), patch(f"{ENGINE}.LOAD_LIMIT", 0.0000001):
+        entry = await setup_control_room(hass, config={"views": [{"cards": cards}]})
+        engine = entry.runtime_data.engine
+        ws = await hass_ws_client(hass)
+        await _report(ws, templates=True)
+        for n in range(30):
+            hass.states.async_set(fast, str(n + 1))
+            await asyncio.sleep(0.005)
+        for _ in range(100):
+            if engine.report["counts"]["heavy_templates"]:
+                break
+            await asyncio.sleep(0.02)
+        report = engine.report
+        assert [h["card"] for h in report["templates"]["heavy"]] == ["views.0.cards.0"]
+        assert report["templates"]["heavy"][0]["per_second"] > 1
+        assert report["status"] == "attention"
+        # kept while it's measured again, gone once it's calm
+        report = await _report(ws, templates=True)
+        assert report["counts"]["heavy_templates"] == 1
+        for _ in range(100):
+            if not engine.report["counts"]["heavy_templates"]:
+                break
+            await asyncio.sleep(0.02)
+        assert engine.report["counts"]["heavy_templates"] == 0
     await unload(hass, entry)

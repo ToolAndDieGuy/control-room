@@ -146,7 +146,7 @@ export default defineModule({
         },
         // A card or badge the way a dashboard holds one: Home Assistant's own host element, which follows the card's
         // rebuilds and knows its grid size. `showHidden` draws it even while its conditions hide it.
-        "cards.host": async ({ config, kind = "card", hass = null, showHidden = true } = {}) => {
+        "cards.host": async ({ config, kind = "card", hass = null, showHidden = true, layout = "grid" } = {}) => {
           if (!config) throw new CRError(ERR.INVALID, "cards.host needs a config");
           await Promise.all([ensurePacks(), ensureHelpers()]);
           const tag = kind === "badge" ? "hui-badge" : "hui-card";
@@ -159,6 +159,7 @@ export default defineModule({
           const element = document.createElement(tag);
           element.hass = hass;
           element.preview = showHidden;
+          if (kind === "card" && layout) element.layout = layout; // as in a section: fill the height it's given
           element.config = typeof config === "string" ? { type: "entity", entity: config } : config;
           element.load?.();
           return { element, host: true };

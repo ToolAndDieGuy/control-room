@@ -5,7 +5,7 @@
 import { css, html, nothing } from "../../vendor/lit.js";
 import { cardName, describePath, namer, sectionTitle, viewTitle } from "../../core/describe.js";
 import { insertCards, moveCard, replaceText, suggestSection } from "../../core/edits.js";
-import { buildQueue, problemsByCard } from "../../core/queue.js";
+import { buildQueue, problemsByCard, stillCards } from "../../core/queue.js";
 import { HEADING_CARD } from "../../core/recipes.js";
 import { applyOps } from "../../core/transforms.js";
 import { clone, getAt, locate, plural } from "../../core/util.js";
@@ -136,6 +136,7 @@ class BoardPage extends CrPage {
     this.items = items;
     this.notes = notes;
     this.problems = problemsByCard(items);
+    this.stills = stillCards(items, notes, this.config);
     if (this.item && !items.some((i) => i.id === this.item)) this.item = null;
   }
 
@@ -690,6 +691,7 @@ class BoardPage extends CrPage {
     switch (name) {
       case "card":
         return html`<cr-board-inspector
+          .still=${this.stills?.get(this.selected)}
           .ctx=${this.ctx}
           .hass=${this.calm}
           .config=${this.config}
@@ -702,6 +704,7 @@ class BoardPage extends CrPage {
       case "edit": {
         const path = this.pane.isnew ? this.draft?.list : this.selected;
         return html`<cr-board-editor
+          .still=${this.stills?.get(this.selected)}
           .ctx=${this.ctx}
           .hass=${this.calm}
           .dashboard=${this.config}
@@ -746,6 +749,7 @@ class BoardPage extends CrPage {
       .config=${this.config}
       .items=${this.items}
       .notes=${this.notes}
+      .stills=${this.stills}
       .parked=${parked}
       .backups=${this.backups}
       .chosen=${this.item ?? undefined}
@@ -795,6 +799,7 @@ class BoardPage extends CrPage {
         ${action({ icon: this.aslist ? "mdi:view-dashboard-outline" : "mdi:format-list-bulleted", label: this.aslist ? "Show as cards" : "Show as a list", run: () => (this.aslist = !this.aslist) })}
       </div>
       <cr-board-canvas
+        .stills=${this.stills}
         .ctx=${this.ctx}
         .hass=${this.calm}
         .view=${this.shownView()}
@@ -986,7 +991,7 @@ class BoardPage extends CrPage {
       }
       .switch button[aria-pressed="true"] {
         background: var(--primary-color);
-        color: var(--text-primary-color, #fff);
+        color: var(--cr-on-primary);
       }
       .todo {
         grid-row: 2 / -1;

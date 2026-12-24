@@ -2,7 +2,7 @@
 // about. Pure: the Board draws it, the services do what's chosen.
 
 import { describePath, humanizeId, topCardPath } from "./describe.js";
-import { plural } from "./util.js";
+import { getAt, plural } from "./util.js";
 
 const placesOf = (config, paths, nameOf) => {
   const seen = new Map();
@@ -67,6 +67,17 @@ export function buildQueue(report, config, nameOf = humanizeId) {
       level: "warning",
       title: `${at.card || "A card"} has an error in its template.`,
       error: x.error,
+      paths: [x.path],
+    });
+  }
+  for (const x of report.templates?.heavy ?? []) {
+    const at = describePath(config, x.path, nameOf);
+    add(items, {
+      id: `heavy:${x.path}`,
+      kind: "heavy",
+      level: "warning",
+      title: `${at.card || "A card"} can freeze Home Assistant.`,
+      about: `Its template names entities that change ${Math.round(x.per_second * 10) / 10} times a second, and each change takes ${Math.round(x.ms)} ms to work through.`,
       paths: [x.path],
     });
   }
@@ -165,12 +176,27 @@ export function buildQueue(report, config, nameOf = humanizeId) {
 export function problemsByCard(items) {
   const out = new Map();
   for (const item of items) {
-    if (!["gone", "renamed", "error"].includes(item.kind)) continue;
+    if (!["gone", "renamed", "error", "heavy"].includes(item.kind)) continue;
     for (const card of item.cards) {
       if (!out.has(card)) out.set(card, { level: item.level, items: [] });
       out.get(card).items.push(item);
     }
   }
+  return out;
+}
+
+/** card path -> why the Board doesn't draw the real card there: it would stall Home Assistant, or only say "not found". */
+export function stillCards(items, notes, config) {
+  const out = new Map();
+  for (const note of notes) {
+    if (note.kind !== "disabled") continue;
+    for (const card of note.cards) {
+      const it = getAt(config, card);
+      if ((typeof it === "string" ? it : it?.entity) === note.entity) out.set(card, "Switched off in Home Assistant");
+    }
+  }
+  for (const item of items)
+    if (item.kind === "heavy") for (const card of item.cards) out.set(card, "Not drawn: it can freeze Home Assistant");
   return out;
 }
 

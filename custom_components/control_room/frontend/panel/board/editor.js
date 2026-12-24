@@ -12,6 +12,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 class BoardEditor extends LitElement {
   static properties = {
     ctx: { attribute: false },
+    still: { type: String },
     hass: { attribute: false },
     dashboard: { attribute: false }, // the whole config (some forms ask for it)
     value: { attribute: false }, // the card as saved
@@ -117,7 +118,7 @@ class BoardEditor extends LitElement {
       html`<button role="tab" aria-selected=${this._tab === id ? "true" : "false"} @click=${() => this._switch(id)}>${label}</button>`;
     return html`
       ${panelHead(this, `${this.isnew ? "New" : "Edit"} ${cardName(this._draft, namer(this.hass?.states))}`, `${typeName(this._draft.type)} in ${this.place}`)}
-      ${this.phone ? html`<cr-live-card .ctx=${this.ctx} .hass=${this.hass} .config=${this._draft} .kind=${this.kind}></cr-live-card>` : nothing}
+      ${this.phone ? html`<cr-live-card .ctx=${this.ctx} .hass=${this.hass} .config=${this._draft} .kind=${this.kind} .still=${this.still}></cr-live-card>` : nothing}
       ${this._form ? html`<div class="tabs" role="tablist">${tab("form", "Settings")} ${tab("code", "Code")}</div>` : nothing}
       ${this._form === undefined ? html`<div class="sub">Loading this card's settings…</div>` : nothing}
       ${this._tab === "form" && this._form?.element ? html`<div class="form">${this._form.element}</div>` : nothing}

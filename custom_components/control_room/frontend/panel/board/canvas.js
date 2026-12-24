@@ -19,6 +19,7 @@ class BoardCanvas extends LitElement {
     index: { type: Number },
     selected: { attribute: false }, // a card path
     problems: { attribute: false }, // card path -> {level, items}
+    stills: { attribute: false }, // card path -> why it isn't drawn
     parked: { attribute: false }, // Set of entity ids put away
     drafts: { attribute: false }, // {list, index, cards}: cards about to be added
     picking: { type: Boolean }, // choosing a place: every "+" says "Put it here"
@@ -165,7 +166,15 @@ class BoardCanvas extends LitElement {
       @dragover=${(e) => this._dragOver(e, list, i)}
       @drop=${this._dragDrop}
     >
-      <cr-live-card .ctx=${this.ctx} .hass=${this.hass} .config=${config} .kind=${kind} .label=${name} ?fit=${fit}></cr-live-card>
+      <cr-live-card
+        .ctx=${this.ctx}
+        .hass=${this.hass}
+        .config=${config}
+        .kind=${kind}
+        .label=${name}
+        .still=${this.stills?.get(path)}
+        ?fit=${fit}
+      ></cr-live-card>
       <button
         class="cover"
         draggable=${kind === "card" && !this.phone ? "true" : "false"}
@@ -264,6 +273,7 @@ class BoardCanvas extends LitElement {
                 const hidden = this._hidden(section);
                 const name = sectionTitle(section, si);
                 const heads = section?.cards?.[0]?.type === "heading" && !this.aslist; // it says its own name
+                const shared = heads && cardColumns(section.cards[0], this._sizes.get(`${path}.cards.0`)) !== "full"; // with cards beside it
                 return html`<section
                   class=${hidden ? "ghosted" : ""}
                   style="grid-column:span ${span}"
@@ -273,7 +283,7 @@ class BoardCanvas extends LitElement {
                   ${heads ? nothing : html`<div class="sname">${name}</div>`}
                   ${hidden ? html`<div class="sname">${icon("mdi:eye-off-outline", 14)} ${hidden}</div>` : nothing}
                   <button
-                    class="icon stool"
+                    class="icon stool ${shared ? "up" : ""}"
                     aria-label="Change the section ${name}"
                     title="Change this section"
                     @click=${() => tell(this, "cr-section", { path })}
@@ -332,6 +342,9 @@ class BoardCanvas extends LitElement {
         z-index: 2;
         width: 40px;
         height: 40px;
+      }
+      .stool.up {
+        top: -36px;
       }
       :host([phone]) .stool {
         width: 44px;
@@ -427,7 +440,7 @@ class BoardCanvas extends LitElement {
       }
       .why.new {
         background: var(--primary-color);
-        color: var(--text-primary-color, #fff);
+        color: var(--cr-on-primary);
       }
       .fix {
         position: absolute;
