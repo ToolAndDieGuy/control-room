@@ -133,6 +133,7 @@ async def test_baseline_accept_then_new_devices_and_legacy_import(hass: HomeAssi
     report = await _report(ws)
     assert [d["id"] for d in report["new_devices"]] == [device.id]
     assert report["new_devices"][0]["name"] == "Garage plug"
+    assert report["new_devices"][0]["service"] is False
 
     await ws.send_json_auto_id({"type": "control_room/maintenance/baseline", "action": "add_devices", "device_ids": [device.id]})
     msg = await ws.receive_json()
@@ -180,4 +181,40 @@ async def test_missing_dashboard_is_reported_not_raised(hass: HomeAssistant, has
     report = await _report(ws)
     assert report["status"] == "no_dashboard" and report["counts"] is None
     assert hass.states.get("sensor.control_room_maintenance").state == "unknown"
+    await unload(hass, entry)
+
+
+async def test_services_are_told_apart_from_hardware(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    entry = await setup_control_room(hass, config={"views": [{"cards": []}]})
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "control_room/maintenance/baseline", "action": "accept"})
+    assert (await ws.receive_json())["success"]
+    other = MockConfigEntry(domain="unifi", title="Network")
+    other.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    devices.async_get_or_create(config_entry_id=other.entry_id, identifiers={("unifi", "ap")}, name="Access point")
+    devices.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("unifi", "wlan")}, name="Guest WLAN", entry_type=dr.DeviceEntryType.SERVICE
+    )
+    report = await _report(ws)
+    assert {d["name"]: d["service"] for d in report["new_devices"]} == {"Access point": False, "Guest WLAN": True}
+    await unload(hass, entry)
+
+
+async def test_history_has_no_row_for_a_device_dropping_off(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    power = _entity(hass, "sensor", "power_main", "230")
+    entry = await setup_control_room(hass, config={"views": [{"cards": [{"type": "tile", "entity": power}]}]})
+    engine = entry.runtime_data.engine
+    ws = await hass_ws_client(hass)
+    await _report(ws)
+    rows = len(engine.store.maintenance["history"])
+    hass.states.async_set(power, "unavailable")
+    assert (await _report(ws))["counts"]["unavailable"] == 1
+    assert len(engine.store.maintenance["history"]) == rows
+    hass.states.async_remove(power)
+    er.async_get(hass).async_remove(power)
+    assert (await _report(ws))["counts"]["missing"] == 1
+    assert len(engine.store.maintenance["history"]) == rows + 1
     await unload(hass, entry)

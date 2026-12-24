@@ -1,37 +1,38 @@
 # The maintenance utility
 
 The hand-run **"Update Control Room"** procedure, built in. The integration's engine keeps the report current
-without anyone opening the Center. The Center's **Maintenance** page shows it and applies the fixes.
+without anyone opening the Center. The **Board** shows it as a to-do list beside the dashboard, and each item has a
+button that does it.
 
 | Hand-run step | Built in |
 |---|---|
 | Read the self-check (drift count) | `sensor.control_room_maintenance`: state = drift, counts in the attributes |
-| Fix renamed refs | **Renamed entities → Apply all**. Home Assistant reports every rename, and Control Room also remembers each referenced entity's registry id, so a rename made while it wasn't running is caught too. The ids are rewritten everywhere, templates included. |
-| Removed entities | **Missing entities**, each with where it's used (one click opens it in the Organizer) |
-| Add useful new devices | **New devices** since the baseline (integrations that churn devices, like Music Assistant, are left out); **Known** / **Mark all known** |
-| Sync parked visibility | **Parked tiles → Sync**: every card or badge whose own entity carries the parked label gets `{condition: state, entity: <itself>, state_not: [unavailable, unknown]}`, and the exact condition is removed where the label is gone. Other conditions are never touched. |
-| Re-render every template | **Check templates**: every template in the dashboard is rendered by Home Assistant's own engine with the card's own variables (`config`, `user`, `entity`), one at a time, within a 30 s budget. It reports errors, **slow** templates (over the threshold in Settings) and templates that **scan every state or a whole domain** (the kind that can stall Home Assistant's event loop when unbounded). |
-| Regenerate `refs` / `known` / `synced` | **Baseline → Accept current state** (or **Import from legacy card** the first time) |
-| Check for error cards view by view | The template check covers the cause. (Rendering every card to find error cards would load the heavy views; that's not done.) |
+| Fix renamed refs | "X has a new entity id" → **Update**. Home Assistant reports every rename, and Control Room also remembers each referenced entity's registry id, so a rename made while it wasn't running is caught too. The ids are rewritten everywhere, templates included. |
+| Removed entities | "X no longer exists" → **Replace** (likely replacements are suggested) or **Remove from the dashboard**. The cards that used it carry a **Fix** badge on the Board. |
+| Add useful new devices | "New" → **Put on the dashboard** or **Not for the dashboard**. Services (add-ons, WLANs, functions) are grouped into one item, and integrations that churn devices, like Music Assistant, are left out. |
+| Sync parked visibility | "Tiles should hide while put away" → one button: every card or badge whose own entity carries the parked label gets `{condition: state, entity: <itself>, state_not: [unavailable, unknown]}`, and the exact condition is removed where the label is gone. Other conditions are never touched. **Put it away**, on a card or in the list, sets the label and the condition together. |
+| Re-render every template | Every template in the dashboard is rendered by Home Assistant's own engine with the card's own variables (`config`, `user`, `entity`), one at a time, within a 30 s budget. Errors become to-do items. Templates that are **slow** (over the threshold in Settings) or that **scan every state or a whole domain** (the kind that can stall Home Assistant's event loop when unbounded) are in Settings → Advanced. |
+| Regenerate `refs` / `known` / `synced` | Settings → Advanced → **Mark everything as reviewed** (or **Use the old self-check's list** the first time) |
+| Check for error cards view by view | The Board draws the real cards, so they show there. |
 
 Every fix re-reads the dashboard, refuses if it changed meanwhile, **backs it up**, then saves through Home Assistant's
-own API. Backups are listed at the bottom of the page: download, restore (press and hold), delete.
+own API. A message offers **Undo** straight away, and **Recent changes** under the to-do list can go back further.
 
 ## When it scans
 
 - 10 seconds after the entity, device or label registry changes (bursts are combined);
 - when the managed dashboard is saved, by anyone (templates are rendered again then);
 - every 15 minutes (availability);
-- on request: **Scan now**, the core maintenance card's **Scan**, or the action `control_room.scan`.
+- on request: **Check now** (in the Center or on the maintenance card), or the action `control_room.scan`.
 
 After a restart it waits until Home Assistant has started plus 60 seconds, so integrations still loading don't show
-up as missing. Turning **Scan automatically** off in Settings leaves only the on-request scans.
+up as missing. Turning the automatic checks off in Settings leaves only the on-request ones.
 
 ## What counts
 
 `drift = missing + renamed + new devices + parked tiles to hide + parked tiles to show`. This is the same
 definition as the old helper's count (with renames split out of "missing"). Template errors are reported separately.
-The Center's "to do" badge adds them in. Unavailable entities are information, not drift. Parked entities, disabled
+The Center's to-do list includes them, and groups background services into one item, so its count can differ. Unavailable entities are information, not drift. Parked entities, disabled
 ones and your ignore lists (integrations, domains, labels, entity patterns) are left out of them.
 
 ## The sensor
@@ -95,12 +96,12 @@ Example: a nightly backup and template check, and a notification if upkeep has w
 The new check runs **alongside** the old one and changes neither: the `sensor.control_room_drift` template helper
 and the self-check markdown card keep working.
 
-1. **Import the baseline.** Maintenance → Baseline → **Import from legacy card** reads the `refs`, `known` and
+1. **Import the baseline.** Settings → Advanced → **Use the old self-check's list** reads the `refs`, `known` and
    `synced` lists from your self-check card. The new check then starts exactly where the hand-run procedure left off.
 2. **Compare for a while.** Both counts should agree, except that renames show up as renamed rather than missing.
 3. **Switch the dashboard over.** Point the Overview advisory and the L7 template at
-   `sensor.control_room_maintenance`, and replace the self-check card with `type: custom:cr-maintenance-card`. The
-   Organizer's search finds every place that uses `sensor.control_room_drift`.
+   `sensor.control_room_maintenance`, and replace the self-check card with `type: custom:cr-maintenance-card`. **Find
+   and replace** on the Board finds every place that uses `sensor.control_room_drift`.
 4. **Retire the old pieces.** Delete the template helper and the self-check card. Once the card is gone, nothing
    embeds baseline lists any more.
 

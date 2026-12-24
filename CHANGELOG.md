@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0 (2026-12-23)
+
+The Center is rebuilt around the dashboard itself.
+
+- **The Board** replaces Overview, Organizer and Maintenance. It draws the dashboard with its own live cards: click one
+  to edit it (with the card's own visual editor), move, resize, duplicate or delete it, or drag it somewhere else.
+  Nothing on the Board switches a device. It works on a phone too.
+- **To do**, beside the Board: each item says what's wrong in words and has a button that fixes it. Cards that need
+  fixing carry a **Fix** badge. A missing entity can be replaced everywhere at once, with likely replacements suggested.
+- **Adding:** a new device's cards are built for you (status tile, Mushroom tile, history graph or list) and shown in
+  place before anything is saved.
+- **Undo** after every change, and **Recent changes** to go back further.
+- **Put it away** hides something seasonal while it's offline: the label and the tiles' conditions together.
+- **Find and replace** across every view, templates included, with each place shown first.
+- Sections can be added, renamed, moved and deleted.
+- **Cards** draws every card you can add. **Settings** is one page in plain words; card libraries, reviewed devices and
+  diagnostics moved to **Advanced**. Old addresses still lead to the right place.
+- New devices: services (add-ons, WLANs, functions) are told apart from hardware and grouped into one item.
+- A device dropping offline no longer adds a row to the maintenance history.
+- Backups keep the full reason they were made.
+
 ## 0.1.2 (2026-12-15)
 
 - The loader every page runs moved to `/api/control_room/loader.js` (the old address still works). Home Assistant's

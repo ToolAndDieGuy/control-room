@@ -36,13 +36,15 @@ export default defineModule({
           ctx.emit("backups.changed", { deleted: id });
           return { deleted: id };
         },
-        "backups.restore": async ({ id, urlPath } = {}) => {
+        // baseHash: refuse if the dashboard isn't what it was right after the change being undone
+        "backups.restore": async ({ id, urlPath, baseHash, reason } = {}) => {
           const backup = await ws({ type: "control_room/backups/get", backup_id: id });
           const url = await ctx.request("dashboard.target", { urlPath });
           const result = await ctx.request("dashboard.save", {
             urlPath: url,
             config: backup.config,
-            reason: `restore ${backup.created_at ?? id}`,
+            baseHash,
+            reason: reason ?? `Undid: ${backup.reason ?? id}`.slice(0, 200),
           });
           ctx.emit("backups.changed", { restored: id });
           return result;

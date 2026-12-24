@@ -44,7 +44,7 @@ class World:
     # entity_id -> {"id": registry id, "platform": integration, "disabled": bool, "labels": set, "device_id": str|None}
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     entity_by_reg_id: dict[str, str] = field(default_factory=dict)
-    # device id -> {"name", "model", "manufacturer", "area", "integrations": [domains]}
+    # device id -> {"name", "model", "manufacturer", "area", "integrations": [domains], "service": bool}
     devices: dict[str, dict[str, Any]] = field(default_factory=dict)
     parked: set[str] = field(default_factory=set)
 
@@ -154,7 +154,13 @@ def analyze(
                 continue
             if set(device.get("integrations") or ()) & ignore_device_integrations:
                 continue
-            new_devices.append({"id": device_id, **{k: device.get(k) for k in ("name", "model", "manufacturer", "area", "integrations")}})
+            new_devices.append(
+                {
+                    "id": device_id,
+                    **{k: device.get(k) for k in ("name", "model", "manufacturer", "area", "integrations")},
+                    "service": bool(device.get("service")),
+                }
+            )
         new_devices.sort(key=lambda d: (str(d.get("area") or "~"), str(d.get("name") or "")))
 
     to_hide, to_show = plan_parked(ex.cards, world.parked)

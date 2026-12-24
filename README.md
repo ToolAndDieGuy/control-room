@@ -7,15 +7,14 @@ Control Room manages a dashboard you already have, in place. It stays a normal d
 editor keeps working. Control Room adds:
 
 - **The Control Room Center**, a sidebar page for administrators:
-  - **Overview:** the dashboard at a glance, what needs attention, and quick actions.
-  - **Organizer:** views, sections and cards as a tree; search the whole config; reorder views and cards; edit a
-    card's config; delete a card.
-  - **Maintenance:** drift, renames (fixed automatically), missing entities, new devices, parked tiles (synced with
-    one click), a template check (errors, slow templates, scans of every state), the baseline, and dashboard backups
-    you can restore.
-  - **Cards & packs:** Control Room card libraries (built in and your own), third-party card packs such as Mushroom
-    (with versions and updates from the Marketplace), and a gallery that previews every card available.
-  - **Settings** and **Diagnostics** (every module, its contract, and live traffic through the coordinator).
+  - **Board:** your dashboard, drawn with its own live cards. Click a card to edit, move, resize, duplicate or delete
+    it, or drag it somewhere else; press **+** to add one. Nothing on the Board switches a device. Beside it is the
+    **to-do list**: entities that no longer exist, renames, new devices, tiles that should hide or show, and cards
+    with an error. Each has a button that fixes it, and cards that need fixing carry a **Fix** badge.
+  - **Cards:** every card on the dashboard by type, and every card you could add (Home Assistant's own, Control
+    Room's, your packs such as Mushroom), each drawn before you add it.
+  - **Settings:** which dashboard, what counts as to do, colours; and **Advanced** for reviewed devices, card
+    libraries and packs, and what's going on inside.
 - **`sensor.control_room_maintenance`**, kept current without opening anything. Its state is the drift count; the
   details are in its attributes.
 - **Actions** for automations: `control_room.scan` and `control_room.backup_dashboard`.
@@ -23,8 +22,8 @@ editor keeps working. Control Room adds:
   cards: `cr-maintenance-card` and `cr-level-frame`. The level frame gives any card, Mushroom's included, ISA-101
   colours.
 
-Every change the Center makes to the dashboard is checked against what's there now, backed up first, and saved
-through Home Assistant's own dashboard API.
+Every change the Center makes to the dashboard is checked against what's there now, backed up first, saved
+through Home Assistant's own dashboard API, and offered back with **Undo**.
 
 ## Requirements
 
@@ -32,25 +31,24 @@ Home Assistant 2026.11 or newer.
 
 ## Install
 
-**Option A: copy the folder.** Copy `custom_components/control_room` into your Home Assistant's
-`/config/custom_components/`, using the Samba share or Studio Code Server's upload. Then restart Home Assistant.
+**From the Marketplace:** go to Settings → Marketplace → ⋮ → Custom repositories, add this repository as an
+*Integration*, install **Control Room**, and restart.
 
-**Option B: from the Marketplace.** Once this repository is on GitHub, go to Settings → Marketplace → ⋮ → Custom
-repositories, add the repository as an *Integration*, install **Control Room**, and restart.
+**By hand:** copy `custom_components/control_room` into your Home Assistant's `/config/custom_components/`, using the
+Samba share or Studio Code Server's upload. Then restart Home Assistant.
 
 Then go to **Settings → Devices & services → Add integration → Control Room** and pick the dashboard to manage (for
 example `control-room`). **Control Room Center** appears in the sidebar.
 
 ## First run
 
-1. Open **Control Room Center → Maintenance**.
-   - If your dashboard has a hand-kept self-check card (the one with the `refs`, `known` and `synced` lists),
-     press **Import from legacy card**.
-   - Otherwise, press **Accept current state** once the dashboard looks right.
-2. Press **Check templates**. Errors, slow templates and scans of every state are listed with links into the
-   Organizer.
-3. Add the maintenance card to the dashboard: `type: custom:cr-maintenance-card`.
-4. Optional: in **Cards & packs**, press **Load packs into this page** to preview your Mushroom cards and the rest.
+1. Open **Control Room Center**. The Board shows your dashboard, with the to-do list beside it (on a phone, switch
+   between **To do** and **Board** at the top).
+2. The list starts with every device you haven't reviewed. Put the ones you want on the dashboard, and press
+   **Not for the dashboard** for the rest. To start from a clean list instead, go to **Settings → Advanced** and press
+   **Mark everything as reviewed**, or **Use the old self-check's list** if your dashboard has a hand-kept self-check
+   card (the one with the `refs`, `known` and `synced` lists).
+3. Add the to-do card to the dashboard if you like: `type: custom:cr-maintenance-card`.
 
 The new check runs alongside any self-check you already have and never edits it.
 [docs/MAINTENANCE.md](docs/MAINTENANCE.md) explains how to switch over.

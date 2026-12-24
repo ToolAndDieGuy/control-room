@@ -4,20 +4,20 @@
 //   title: Dashboard self-check            (optional)
 //   entity: sensor.control_room_maintenance (optional)
 //
-// Everyone sees the counts (they're the sensor's attributes). Administrators also get Scan, Sync parked tiles
-// (press and hold, then confirm: it changes the dashboard) and Open Center. ISA-101: grey when all is well, blue when
+// Everyone sees the counts (they're the sensor's attributes). Administrators also get Check now and Open to-do, which
+// opens the Board where each is settled. ISA-101: grey when all is well, blue when
 // the dashboard needs upkeep, amber when something is missing or a template fails.
 
 import { ControlRoomCard, TOKENS_CSS, css, html, nothing, unsafeCSS } from "../../../sdk/index.js";
 
 const ROWS = [
-  { key: "missing", label: "Missing entities", level: "warning" },
-  { key: "renamed", label: "Renamed entities (auto-fix)", level: "warning" },
+  { key: "missing", label: "Entities that no longer exist", level: "warning" },
+  { key: "renamed", label: "Renamed entities", level: "warning" },
   { key: "new_devices", label: "New devices", level: "advisory" },
-  { key: "parked", label: "Parked tiles to sync", level: "advisory" },
-  { key: "template_errors", label: "Template errors", level: "warning" },
-  { key: "slow_templates", label: "Slow templates", level: "advisory" },
-  { key: "unavailable", label: "Unavailable (info)", level: "advisory", info: true },
+  { key: "parked", label: "Tiles waiting to hide or show", level: "advisory" },
+  { key: "template_errors", label: "Cards with an error", level: "warning" },
+  { key: "slow_templates", label: "Slow cards", level: "advisory" },
+  { key: "unavailable", label: "Not reporting", level: "advisory", info: true },
 ];
 
 export class MaintenanceCard extends ControlRoomCard {
@@ -44,29 +44,10 @@ export class MaintenanceCard extends ControlRoomCard {
     this._busy = what;
     try {
       if (what === "scan") {
-        const report = await this.cr.request("maintenance.scan");
-        await this.cr.request("notify.toast", { message: `Control Room: scan done, ${report?.counts?.drift ?? 0} item(s) need attention` });
-      } else if (what === "parked") {
-        const plan = await this.cr.request("maintenance.plan", { kind: "parked" });
-        if (!plan.changes) {
-          await this.cr.request("notify.toast", { message: "Parked tiles are already in sync" });
-          return;
-        }
-        const ok = await this.cr.request("notify.confirm", {
-          title: "Sync parked tiles?",
-          text: `Hide ${plan.toHide.length} tile(s) of parked entities and show ${plan.toShow.length} again. The dashboard is backed up first.`,
-          details: [
-            ...plan.toHide.map((t) => `hide  ${t.entity}  (${t.path})`),
-            ...plan.toShow.map((t) => `show  ${t.entity}  (${t.path})`),
-          ],
-          confirm: "Sync",
-          hold: true,
-        });
-        if (!ok) return;
-        const result = await this.cr.request("maintenance.syncParked");
-        await this.cr.request("notify.toast", { message: `Parked tiles synced (${result.changed} changed)` });
+        await this.cr.request("maintenance.scan");
+        await this.cr.request("notify.toast", { message: "Checked just now" });
       } else if (what === "open") {
-        await this.cr.request("nav.go", { page: "maintenance" });
+        await this.cr.request("nav.go", { page: "board" });
       }
     } catch (err) {
       await this.cr.request("notify.toast", { message: `Control Room: ${err?.message ?? err}` }).catch(() => {});
@@ -92,26 +73,27 @@ export class MaintenanceCard extends ControlRoomCard {
           <div class="title">${this.config.title}</div>
           <div class="count">${known ? (drift === 0 ? "All clear" : `${drift} to do`) : state.state}</div>
         </div>
-        ${shown.length
-          ? html`<div class="rows">
-              ${shown.map(
-                (row) => html`<div class="row ${row.info ? "info" : row.level}"><span>${row.label}</span><b>${counts[row.key]}</b></div>`,
-              )}
-            </div>`
-          : nothing}
+        ${
+          shown.length
+            ? html`<div class="rows">
+                ${shown.map(
+                  (row) => html`<div class="row ${row.info ? "info" : row.level}"><span>${row.label}</span><b>${counts[row.key]}</b></div>`,
+                )}
+              </div>`
+            : nothing
+        }
         <div class="foot">
-          <span class="meta">${a.refs ?? 0} entities referenced${a.baseline ? "" : " · no baseline yet"}</span>
-          ${this.isAdmin
-            ? html`<span class="actions">
-                <button @click=${() => this._act("scan")} ?disabled=${Boolean(this._busy)}>
-                  ${this._busy === "scan" ? "Scanning…" : "Scan"}
-                </button>
-                ${counts.parked
-                  ? html`<button @click=${() => this._act("parked")} ?disabled=${Boolean(this._busy)}>Sync parked</button>`
-                  : nothing}
-                <button class="primary" @click=${() => this._act("open")}>Open Center</button>
-              </span>`
-            : nothing}
+          <span class="meta">${a.refs ?? 0} entities on the dashboard</span>
+          ${
+            this.isAdmin
+              ? html`<span class="actions">
+                  <button @click=${() => this._act("scan")} ?disabled=${Boolean(this._busy)}>
+                    ${this._busy === "scan" ? "Checking…" : "Check now"}
+                  </button>
+                  <button class="primary" @click=${() => this._act("open")}>Open to-do</button>
+                </span>`
+              : nothing
+          }
         </div>
       </ha-card>
     `;
@@ -197,8 +179,9 @@ export class MaintenanceCard extends ControlRoomCard {
     button {
       font: inherit;
       font-size: 0.85rem;
-      padding: 4px 12px;
-      border-radius: 16px;
+      min-height: 40px;
+      padding: 4px 16px;
+      border-radius: 20px;
       border: 1px solid var(--divider-color);
       background: transparent;
       color: var(--primary-text-color);

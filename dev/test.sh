@@ -18,6 +18,7 @@ if [ "$1" = "e2e" ]; then
   mkdir -p "$WORK"
   echo "== end to end ($WORK)"
   sh dev/e2e/prepare.sh "$VENV" "$WORK" "$MUSHROOM"
-  python3 dev/e2e/e2e.py "$WORK/shots"
+  mkdir -p "$WORK/shots"
+  CR_E2E_WORK="$WORK" python3 dev/e2e/e2e.py
   pkill -f "$VENV/bin/hass -c $WORK/config" || true
 fi

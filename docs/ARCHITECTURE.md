@@ -70,7 +70,7 @@ What the coordinator enforces at run time:
   rejections are converted, keeping its code.
 - **Visibility:** every request and event is traced: who asked whom, how long it took and whether it worked.
   `system.health` lists modules that failed, requires nobody provides, and listeners nothing emits. The Center's
-  Diagnostics page shows all of this live.
+  Advanced page (Settings → Advanced) shows all of this live.
 
 ### Composition roots: the only files that import modules
 
@@ -86,9 +86,9 @@ Only three places import module files, and only to hand them to the coordinator:
 
 `dev/check-boundaries.mjs` (run by `dev/tests/js/boundaries.test.mjs`) fails the build if:
 
-- a service imports anything but core helpers (contracts, util, transforms, tokens, dialog), such as another
+- a service imports anything but core helpers (contracts, util, transforms, describe, edits, queue, tokens, dialog), such as another
   service, the coordinator or the runtime;
-- a page imports a service, the coordinator or the runtime;
+- a page, or a part of the Board, imports a service, the coordinator or the runtime;
 - a card library imports anything outside its own folder except the SDK;
 - anything but `services/ha.js` touches Home Assistant's connection (`callWS`, `callService`, `connection`, ...),
   anything but `services/dashboard.js` saves a dashboard, anything but `services/notify.js` raises a toast, or
@@ -135,6 +135,28 @@ Only the `dashboard` service writes a dashboard, and every write:
 
 Fixes are pure transforms (`core/transforms.js`, covered by the tests) applied to a fresh read, then saved.
 
+A change made by a person returns the backup it took, so the Board can offer **Undo**: that restores the backup, and
+is refused if the dashboard was changed again in the meantime.
+
+## The Board
+
+`panel/pages/board.js` holds the state (which view, which card, what the side panel shows, the edit in progress) and
+is the only part that asks the coordinator for changes. The parts in `panel/board/` draw, and tell the page what was
+pressed with DOM events:
+
+| Part | Shows |
+|---|---|
+| `canvas.js` | the view: sections, cards, badges, **Fix** badges, **+** slots, drag and drop, and the list form |
+| `live-card.js` | one real card, made by Home Assistant's own `hui-card` as each scrolls into sight, and inert |
+| `todo.js` | the to-do list, what's put away, what isn't reporting, and recent changes |
+| `inspector.js`, `editor.js` | the chosen card, and its own visual editor (or its code) |
+| `composer.js`, `move.js`, `section.js` | adding a device's cards, choosing a place, editing a section |
+| `replace.js`, `find.js` | swapping an entity, and find and replace across the dashboard |
+
+The thinking is in pure, tested helpers: `core/queue.js` turns the maintenance report into to-do items,
+`core/edits.js` turns a move, insert or removal into edit operations, `core/recipes.js` builds a new device's cards,
+and `core/describe.js` puts everything in words ("Homestead › Brooder", never `views.3.sections.1`).
+
 ## Backend modules
 
 | File | Role |
@@ -173,7 +195,7 @@ Fixes are pure transforms (`core/transforms.js`, covered by the tests) applied t
 ## Next steps
 
 - **Repairs:** missing references and new devices as Home Assistant repair issues, with fix flows.
-- **Alarm engine:** the Overview's checks (`cr_alarms()` today) as a Python coordinator that writes
+- **Alarm engine:** the dashboard's own checks (`cr_alarms()` today) as a Python coordinator that writes
   `sensor.control_room_alarms`, bounded and tested.
 - **Layer chain card:** the L0–L7 header as a library card fed by the layer templates, instead of one string pasted
   in three places.

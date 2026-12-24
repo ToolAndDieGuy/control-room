@@ -100,6 +100,18 @@ async def test_backups_create_list_get_delete(hass: HomeAssistant, hass_ws_clien
     await unload(hass, entry)
 
 
+async def test_backups_keep_the_reason_as_written(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
+    hass.config.config_dir = str(tmp_path)
+    entry = await setup_control_room(hass, config=CONFIG)
+    ws = await hass_ws_client(hass)
+    reason = 'Replaced "Brooder air" with Coop temperature (2 places), and moved Kühlschrank to Power › Trends'
+    msg = await _call(ws, {"type": "control_room/backups/create", "url_path": "control-room", "reason": reason})
+    assert msg["success"], msg
+    msg = await _call(ws, {"type": "control_room/backups/list"})
+    assert [b["reason"] for b in msg["result"]] == [reason]
+    await unload(hass, entry)
+
+
 async def test_backups_keep_only_the_newest(hass: HomeAssistant, hass_ws_client, tmp_path: Path) -> None:
     hass.config.config_dir = str(tmp_path)
     entry = await setup_control_room(hass, config=CONFIG)

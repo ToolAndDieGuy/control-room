@@ -33,6 +33,18 @@ def _dash_slug(url_path: str | None) -> str:
     return re.sub(r"[^a-z0-9_-]+", "-", (url_path or "lovelace").lower())[:100] or "lovelace"
 
 
+def _full_reason(path: Path) -> str | None:
+    """The reason as it was written (the file name only has a short form); it's in the file's first lines."""
+    try:
+        with path.open(encoding="utf-8") as file:
+            for line in (file.readline(1000) for _ in range(6)):
+                if line.startswith(' "reason": '):
+                    return str(json.loads(line.strip().removeprefix('"reason": ').removesuffix(",")))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _meta(path: Path) -> dict[str, Any] | None:
     m = BACKUP_ID.match(path.stem)
     if not m:
@@ -47,7 +59,7 @@ def _meta(path: Path) -> dict[str, Any] | None:
         "id": path.stem,
         "dashboard": m.group("dash"),
         "created_at": created.replace(microsecond=int(ts[15:18]) * 1000).isoformat(),
-        "reason": m.group("reason").replace("-", " "),
+        "reason": _full_reason(path) or m.group("reason").replace("-", " "),
         "size": size,
     }
 

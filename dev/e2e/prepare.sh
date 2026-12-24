@@ -8,9 +8,10 @@ VENV="$1"; WORK="$2"; MUSHROOM="$3"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 CONF="$WORK/config"
 pkill -f "$VENV/bin/hass -c $CONF" 2>/dev/null && sleep 3 || true
-rm -rf "$CONF"
+rm -rf "$CONF" "$WORK/tokens.json"
 mkdir -p "$CONF/custom_components" "$CONF/www/community/fake-pack" "$CONF/control_room/libraries"
 ln -s "$REPO/custom_components/control_room" "$CONF/custom_components/control_room"
+cp -r "$REPO/dev/e2e/cr_test_devices" "$CONF/custom_components/cr_test_devices"
 cp -r "$REPO/examples/library-template" "$CONF/control_room/libraries/my-cards"
 cat > "$CONF/www/community/fake-pack/fake-pack.js" <<'EOF'
 class FakePackCard extends HTMLElement {
@@ -47,25 +48,8 @@ logger:
   default: warning
   logs:
     custom_components.control_room: debug
-input_boolean:
-  christmas_tree:
-    name: Christmas tree
-  winix_fan:
-    name: Winix fan
-template:
-  - sensor:
-      - name: Power main
-        unique_id: power_main
-        unit_of_measurement: W
-        state: "230"
-      - name: Guest status
-        unique_id: guest_status
-        state: "running"
-      - name: Temp old
-        unique_id: temp_old
-        unit_of_measurement: "°F"
-        state: "68"
 EOF
+python3 "$REPO/dev/e2e/fixture.py" >> "$CONF/configuration.yaml"
 nohup "$VENV/bin/hass" -c "$CONF" > "$WORK/hass.log" 2>&1 &
 for i in $(seq 1 90); do
   sleep 2

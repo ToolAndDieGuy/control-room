@@ -207,6 +207,8 @@ class MaintenanceEngine:
                 "manufacturer": device.manufacturer,
                 "area": area.name if area else None,
                 "integrations": sorted({domain_of[e] for e in _entry_ids(device) if e in domain_of}),
+                # a service (an add-on, a WLAN, a function), not hardware: grouped as background in the to-do queue
+                "service": device.entry_type is dr.DeviceEntryType.SERVICE,
             }
         for child in _child_device_entries(device_registry):
             parent = devices.get(child.parent_device_id) or {}
@@ -222,6 +224,7 @@ class MaintenanceEngine:
                 "manufacturer": parent.get("manufacturer"),
                 "area": area.name if area else None,
                 "integrations": sorted({domain_of[child.config_entry_id]} if child.config_entry_id in domain_of else ()),
+                "service": bool(parent.get("service")),
             }
         label = self.store.settings.get("parked_label") or ""
         parked = {eid for eid, ent in entities.items() if label and label in ent["labels"]}
@@ -357,7 +360,9 @@ class MaintenanceEngine:
             "unavailable": counts["unavailable"],
         }
         history: list[dict[str, Any]] = self.store.maintenance["history"]
-        if history and {k: v for k, v in history[-1].items() if k not in ("at", "seen")} == {k: v for k, v in entry.items() if k != "at"}:
+        # "unavailable" comes and goes by itself: on its own it isn't a change worth a row
+        beside = ("at", "seen", "unavailable")
+        if history and {k: v for k, v in history[-1].items() if k not in beside} == {k: v for k, v in entry.items() if k not in beside}:
             history[-1]["seen"] = entry["at"]
         else:
             history.append(entry)

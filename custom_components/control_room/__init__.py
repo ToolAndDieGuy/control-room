@@ -1,8 +1,8 @@
 """Control Room: the control, organization and configuration center for a Home Assistant dashboard.
 
 It manages an existing dashboard in place (the one chosen at setup; changeable on the Settings page). It adds:
-- the Control Room Center, a sidebar page for administrators: overview, organizer, maintenance, card libraries and
-  packs, settings and diagnostics. Its code is ES modules: services that each own one kind of action, talking only
+- the Control Room Center, a sidebar page for administrators: the Board (the dashboard drawn with its own cards, and
+  the to-do list), the cards you can add, and settings. Its code is ES modules: services that each own one kind of action, talking only
   through one coordinator;
 - a small loader on every frontend page, so the coordinator and the card libraries also work on dashboards;
 - the maintenance utility: `sensor.control_room_maintenance` kept current by the maintenance engine;

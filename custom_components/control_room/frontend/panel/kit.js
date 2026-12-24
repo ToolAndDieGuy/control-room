@@ -15,10 +15,11 @@ export const kitStyles = css`
     font-family: var(--ha-font-family-body, Roboto, sans-serif);
   }
   .page {
-    max-width: 1280px;
+    max-width: 1100px;
     margin: 0 auto;
-    padding: 16px;
+    padding: 20px 16px 48px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
   .grid {
@@ -32,7 +33,7 @@ export const kitStyles = css`
     grid-template-columns: minmax(260px, 340px) 1fr;
     align-items: start;
   }
-  :host([narrow]) .cols {
+  :host([size="phone"]) .cols {
     grid-template-columns: 1fr;
   }
   .surface {
@@ -102,37 +103,63 @@ export const kitStyles = css`
     font: inherit;
     font-size: 0.9rem;
     font-weight: 500;
-    padding: 6px 14px;
-    border-radius: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 16px;
+    border-radius: 22px;
     cursor: pointer;
-    border: 1px solid var(--divider-color);
+    border: 1px solid var(--outline-color, var(--divider-color));
     background: transparent;
     color: var(--primary-text-color);
-    white-space: nowrap;
+    text-align: left;
+    line-height: 1.2;
+  }
+  button.btn ha-icon {
+    --mdc-icon-size: 20px;
+    flex: none;
+  }
+  button.btn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-text-color) 8%, transparent);
   }
   button.btn.primary {
     background: var(--primary-color);
     border-color: var(--primary-color);
     color: var(--text-primary-color, #fff);
   }
+  button.btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-color) 88%, #000);
+  }
+  button.btn.plain {
+    border-color: transparent;
+    color: var(--primary-color);
+    padding: 4px 10px;
+  }
   button.btn.danger {
     color: var(--error-color);
-    border-color: var(--error-color);
-  }
-  button.btn.small {
-    padding: 2px 10px;
-    font-size: 0.8rem;
+    border-color: color-mix(in srgb, var(--error-color) 60%, transparent);
   }
   button.btn:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   button.icon {
     border: none;
     background: transparent;
     cursor: pointer;
     color: var(--secondary-text-color);
-    padding: 4px;
+    width: 44px;
+    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
     border-radius: 50%;
     line-height: 0;
   }
@@ -298,6 +325,28 @@ export const kitStyles = css`
   a {
     color: var(--primary-color);
   }
+  input[type="checkbox"].toggle {
+    appearance: none;
+    flex: none;
+    width: 40px;
+    height: 24px;
+    margin: 0;
+    border-radius: 12px;
+    border: 2px solid var(--secondary-text-color);
+    background: radial-gradient(circle at 9px 50%, var(--secondary-text-color) 6px, transparent 6.5px);
+    cursor: pointer;
+  }
+  input[type="checkbox"].toggle:checked {
+    border-color: var(--primary-color);
+    background: radial-gradient(circle at 27px 50%, var(--text-primary-color, #fff) 7px, var(--primary-color) 7.5px);
+  }
+  input[type="checkbox"]:not(.toggle) {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--primary-color);
+  }
   .link-btn {
     background: none;
     border: none;
@@ -344,6 +393,23 @@ export const chip = (text, level = "normal", title = "") =>
 
 export const icon = (name, size = 20) => html`<ha-icon icon=${name} style="--mdc-icon-size:${size}px"></ha-icon>`;
 
+/** A button that says what it does: an icon and a verb phrase. */
+export const action = ({ icon: name, label, run, primary = false, plain = false, danger = false, disabled = false, title = "" }) =>
+  html`<button
+    class="btn ${primary ? "primary" : ""} ${plain ? "plain" : ""} ${danger ? "danger" : ""}"
+    ?disabled=${disabled}
+    title=${title || nothing}
+    @click=${run}
+  >
+    ${name ? html`<ha-icon icon=${name}></ha-icon>` : nothing}<span>${label}</span>
+  </button>`;
+
+/** A button with only a picture: for glyphs everyone knows; its name is read out and shown on hover. */
+export const iconAction = ({ icon: name, label, run, disabled = false }) =>
+  html`<button class="icon" aria-label=${label} title=${label} ?disabled=${disabled} @click=${run}>
+    <ha-icon icon=${name}></ha-icon>
+  </button>`;
+
 export function stat({ label, value, sub = "", level = "normal", onClick = null }) {
   const lvl = levelName(level);
   return onClick
@@ -363,6 +429,7 @@ export class CrPage extends LitElement {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean, reflect: true },
+    size: { type: String, reflect: true }, // phone | desktop | wide: the Center's own width
     params: { attribute: false },
     busy: { state: true },
     error: { state: true },

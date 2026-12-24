@@ -1,9 +1,9 @@
 # A Control Room card library (template)
 
 Copy this folder to `/config/control_room/libraries/my-cards/` (Samba share, Studio Code Server or the File editor),
-then in the **Control Room Center → Cards & packs**:
+then in the **Control Room Center → Settings → Advanced**:
 
-1. Press **Rescan libraries**. *My cards* appears, switched on (`"enabled": true` in `library.json`).
+1. Press **Look for new libraries**. *My cards* appears, switched on (`"enabled": true` in `library.json`).
 2. Refresh the browser. The loader imports the library on every page.
 3. Add the card to any dashboard: `type: custom:my-hello-card` (it's also in the card picker).
 
@@ -17,7 +17,7 @@ then in the **Control Room Center → Cards & packs**:
 - **Talk only through the coordinator**: `this.cr.request("notify.toast", {...})` from a card. Common permissions:
   `ha.subscribeTemplate` (live templates via `watchTemplate`), `ha.callService`, `notify.toast`, `notify.confirm`,
   `nav.go`, `cards.create` (hold other cards, e.g. Mushroom's), `maintenance.scan`.
-- Files are served under a content hash, so after editing a file press **Rescan libraries** and refresh the browser.
+- Files are served under a content hash, so after editing a file press **Look for new libraries** and refresh the browser.
 
 ## Using card packs (Mushroom and friends)
 

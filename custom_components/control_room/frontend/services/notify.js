@@ -11,10 +11,19 @@ export default defineModule({
   create() {
     return {
       actions: {
-        "notify.toast": ({ message, duration = 4000 } = {}) => {
+        // `undo` (or any one action) adds a button to the toast: {text, run}
+        "notify.toast": ({ message, action = null, duration = action ? 10000 : 4000 } = {}) => {
           const root = globalThis.document?.querySelector("home-assistant");
           root?.dispatchEvent(
-            new CustomEvent("hass-notification", { detail: { message: String(message ?? ""), duration }, bubbles: true, composed: true }),
+            new CustomEvent("hass-notification", {
+              detail: {
+                message: String(message ?? ""),
+                duration,
+                ...(action ? { action: { text: action.text, action: action.run } } : {}),
+              },
+              bubbles: true,
+              composed: true,
+            }),
           );
           return { shown: Boolean(root) };
         },

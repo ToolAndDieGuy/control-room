@@ -13,20 +13,26 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(process.argv[2] ?? join(here, "../custom_components/control_room/frontend"));
 
-const CORE_HELPERS = /^\.\.\/core\/(contracts|util|transforms|tokens|dialog)\.js$/;
+const CORE_HELPERS = /^\.\.\/core\/(contracts|util|transforms|describe|edits|queue|recipes|tokens|dialog)\.js$/;
 const RULES = [
   { area: /^vendor\//, skip: true },
   { area: /^core\/runtime\.js$/, may: [/^\.\/(coordinator|contracts|tokens)\.js$/, /^\.\.\/services\/[a-z-]+\.js$/] },
-  { area: /^core\//, may: [/^\.\/(contracts|util)\.js$/] },
+  { area: /^core\//, may: [/^\.\/(contracts|util|describe)\.js$/] },
   { area: /^services\//, may: [CORE_HELPERS] },
   {
     area: /^panel\/control-room-panel\.js$/,
     may: [/^\.\.\/core\/(runtime|contracts|tokens)\.js$/, /^\.\/kit\.js$/, /^\.\.\/vendor\/lit\.js$/, /^\.\/pages\/[a-z-]+\.js$/],
   },
   { area: /^panel\/kit\.js$/, may: [/^\.\.\/core\/(contracts|util|tokens|transforms)\.js$/, /^\.\.\/vendor\/lit\.js$/] },
+  // a page and its parts: the parts get the page's own port (ctx), so its contract covers them
   {
-    area: /^panel\/pages\//,
-    may: [/^\.\.\/\.\.\/core\/(contracts|util|tokens|transforms)\.js$/, /^\.\.\/kit\.js$/, /^\.\.\/\.\.\/vendor\/lit\.js$/],
+    area: /^panel\/(pages|board)\//,
+    may: [
+      /^\.\.\/\.\.\/core\/(contracts|util|tokens|transforms|describe|edits|queue|recipes)\.js$/,
+      /^\.\.\/kit\.js$/,
+      /^\.\.\/\.\.\/vendor\/lit\.js$/,
+      /^(\.\.\/board|\.)\/(live-card|canvas|todo|inspector|editor|composer|replace|find|move|section|parts)\.js$/,
+    ],
   },
   { area: /^sdk\//, may: [/^\.\.\/core\/(runtime|contracts|tokens|util)\.js$/, /^\.\.\/vendor\/lit\.js$/] },
   // a library imports its own files and the SDK (built-in ones by a relative path, the person's own at /control_room/sdk.js)

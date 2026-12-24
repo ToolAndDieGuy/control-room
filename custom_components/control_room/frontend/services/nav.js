@@ -3,7 +3,9 @@
 
 import { CRError, ERR, defineModule } from "../core/contracts.js";
 
-const PAGES = new Set(["overview", "organizer", "maintenance", "libraries", "settings", "diagnostics"]);
+const PAGES = new Set(["board", "cards", "settings", "advanced"]);
+/** The pages before 0.2.0 (bookmarks, and cards that still ask for them). */
+const FORMER = { overview: "board", organizer: "board", maintenance: "board", libraries: "cards", diagnostics: "advanced" };
 
 export default defineModule({
   id: "nav",
@@ -18,7 +20,8 @@ export default defineModule({
       const loc = globalThis.location;
       if (!loc) return { page: null, params: {} };
       const inPanel = loc.pathname === panel || loc.pathname.startsWith(`${panel}/`);
-      const page = inPanel ? loc.pathname.slice(panel.length + 1).split("/")[0] || "overview" : null;
+      const asked = inPanel ? loc.pathname.slice(panel.length + 1).split("/")[0] || "board" : null;
+      const page = FORMER[asked] ?? asked;
       return { page, params: Object.fromEntries(new URLSearchParams(loc.search)), path: loc.pathname };
     };
     const go = (path, replace = false) => {
@@ -30,7 +33,8 @@ export default defineModule({
     const changed = () => ctx.emit("nav.changed", current());
     return {
       actions: {
-        "nav.go": ({ page = "overview", params = {}, replace = false } = {}) => {
+        "nav.go": ({ page: asked = "board", params = {}, replace = false } = {}) => {
+          const page = FORMER[asked] ?? asked;
           if (!PAGES.has(page)) throw new CRError(ERR.INVALID, `no Center page ${page}`);
           const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")).toString();
           go(`${panel}/${page}${query ? `?${query}` : ""}`, replace);

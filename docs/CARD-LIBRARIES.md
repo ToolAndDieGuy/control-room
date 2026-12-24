@@ -105,8 +105,7 @@ title: Dashboard self-check        # optional
 entity: sensor.control_room_maintenance   # optional
 ```
 
-Everyone sees the counts. Administrators also get **Scan**, **Sync parked** (press and hold, then confirm) and
-**Open Center**. It follows ISA-101: grey when all is well, blue when there's upkeep, amber when something is
+Everyone sees the counts. Administrators also get **Check now** and **Open to-do**, which opens the Board. It follows ISA-101: grey when all is well, blue when there's upkeep, amber when something is
 missing or a template fails.
 
 ### `custom:cr-level-frame`
@@ -133,7 +132,9 @@ The frame takes the inner card's grid size, so it drops into a sections layout l
 
 ## Card packs in the Center
 
-**Cards & packs** lists each pack: its version and pending update (from the Marketplace), where it came from, its
-cards, and whether it's loaded in this page. Home Assistant loads dashboard resources only when a dashboard opens.
-**Load packs into this page** loads them into the Center for previews. The **gallery** previews every card available
-(libraries, packs and Home Assistant's own) with its stub config, ready to copy.
+**Cards** draws every card available (Home Assistant's own, Control Room's, your libraries' and your packs'), and
+**Add to the dashboard** puts one on the Board and opens its editor. Home Assistant loads card packs only when a
+dashboard opens; the Center loads them itself when it needs them.
+
+**Settings → Advanced → Card libraries and packs** lists each pack with its version and pending update (from the
+Marketplace), switches your libraries on and off, and has **Look for new libraries**.

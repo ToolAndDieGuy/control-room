@@ -12,8 +12,8 @@ module and reached only through the coordinator; a module may request only what 
 | `backups` | `backups.list`, `backups.create`, `backups.get`, `backups.delete`, `backups.restore` | `ha.callWS`, `dashboard.save`, `dashboard.target` | `backups.changed` | — |
 | `libraries` | `libraries.list`, `libraries.setEnabled`, `libraries.rescan`, `libraries.cards` | `ha.callWS`, `system.inspect` | `libraries.changed` | — |
 | `packs` | `packs.list`, `packs.ensureLoaded`, `packs.resources` | `ha.callWS`, `ha.user`, `libraries.cards` | `packs.changed` | — |
-| `cards` | `cards.create`, `cards.preview`, `cards.catalog`, `cards.availability`, `cards.helpers` | `ha.getHass`, `packs.list`, `packs.ensureLoaded`, `libraries.cards` | — | — |
-| `maintenance` | `maintenance.report`, `maintenance.scan`, `maintenance.checkTemplates`, `maintenance.plan`, `maintenance.applyRenames`, `maintenance.syncParked`, `maintenance.baseline` | `ha.callWS`, `ha.subscribe`, `dashboard.load`, `dashboard.save`, `settings.get` | `maintenance.report`, `maintenance.applied` | — |
+| `cards` | `cards.create`, `cards.host`, `cards.editor`, `cards.elements`, `cards.preview`, `cards.catalog`, `cards.availability`, `cards.helpers` | `ha.getHass`, `packs.list`, `packs.ensureLoaded`, `libraries.cards` | — | — |
+| `maintenance` | `maintenance.report`, `maintenance.scan`, `maintenance.checkTemplates`, `maintenance.plan`, `maintenance.applyRenames`, `maintenance.syncParked`, `maintenance.baseline`, `maintenance.planRemoval`, `maintenance.removeEntity`, `maintenance.park`, `maintenance.ignore` | `ha.callWS`, `ha.subscribe`, `dashboard.load`, `dashboard.save`, `settings.get`, `settings.update` | `maintenance.report`, `maintenance.applied` | — |
 | `notify` | `notify.toast`, `notify.confirm` | — | — | — |
 | `nav` | `nav.go`, `nav.current`, `nav.openDashboard`, `nav.openHA` | `dashboard.target` | `nav.changed` | — |
 
@@ -32,7 +32,7 @@ module and reached only through the coordinator; a module may request only what 
 
 ## The built-in card library (`core`)
 
-Permissions: `maintenance.scan`, `maintenance.plan`, `maintenance.syncParked`, `nav.go`, `notify.toast`, `notify.confirm`, `ha.subscribeTemplate`, `cards.create`
+Permissions: `maintenance.scan`, `nav.go`, `notify.toast`, `notify.confirm`, `ha.subscribeTemplate`, `cards.create`
 
-- `custom:cr-maintenance-card`: The dashboard self-check: drift, renames, new devices, parked tiles and templates, with one-tap fixes for administrators.
+- `custom:cr-maintenance-card`: What on the dashboard needs a decision, with a way straight to it for administrators.
 - `custom:cr-level-frame`: Wraps any card and marks it blue, amber or red (advisory, warning, alarm) from a template or an entity; grey (normal) shows nothing.
