@@ -131,6 +131,14 @@ test("a time is said as Home Assistant says it, and so are both ends of a range"
   assert.equal(format.rangeText(hass, { state: "66", attributes: {} }, 64.2, 69), "64.2 to 69 °F");
 });
 
+test("a value has the decimals of the range beside it", () => {
+  const rounded = (state, unit) => [{ ...us, formatEntityState: () => `${Math.round(state)} ${unit}`, formatEntityStateToParts: () => [{ type: "value", value: String(Math.round(state)) }, { type: "literal", value: " " }, { type: "unit", value: unit }] }, { state: String(state), attributes: {} }];
+  const beside = ([hass, state], low, high) => Object.values(format.partsBeside(hass, state, low, high)).join(" ");
+  assert.equal(beside(rounded(13.33, "V"), 13.3, 13.4), "13.3 V", "Home Assistant writes volts without decimals");
+  assert.equal(beside(rounded(248.3, "V"), 244.2, 254.1), "248 V", "from a hundred on nobody needs them");
+  assert.equal(beside(rounded(13.33, "V"), 12, 14), "13 V", "and a range in whole numbers doesn't either");
+});
+
 test("a card's form shows it as it works, and saves only what someone changed", () => {
   const schema = form([
     text("title", "Title"),

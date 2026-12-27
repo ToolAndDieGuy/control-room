@@ -84,7 +84,8 @@ test("what came and went, and what keeps coming back", () => {
   const get = (key) => past.find((record) => record.key === key);
   assert.deepEqual([get("eye").times, get("eye").stays, get("eye").still], [6, 60000, false]);
   assert.deepEqual([get("mail").times, get("mail").still], [1, false], "there from the start, and cleared once");
-  assert.deepEqual([get("door").times, get("door").still], [1, true]);
+  assert.deepEqual([get("door").times, get("door").still, get("door").came], [1, true, 100 * 60000], "still there, since then");
+  assert.equal(get("eye").came, null);
   assert.equal(get("power"), undefined, "what a restart makes up isn't news");
   // a list that keeps its last state over a restart: Control Room's own sensor tells when that was
   const kept = [at(0, mail), at(60, mail, item(2, "Freezer", { k: "freezer" })), at(61, mail), at(70, mail, eye), at(75, mail)];

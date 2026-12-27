@@ -50,6 +50,12 @@ test("it happened only when Home Assistant says so", () => {
   const before = at("script.a", "off", { last_triggered: "a" });
   assert.ok(isMet(run, at("script.a", "off", { last_triggered: "b" }), before), "a script that ran in an instant");
   assert.ok(!isMet(run, before, before));
+  const rain = { on: true, attribute: "media_content_id", contains: "Thunderstorm" };
+  const player = (state, id) => at("media_player.a", state, { media_content_id: id });
+  assert.ok(isMet(rain, player("playing", "rain/thunderstorm.mp3")));
+  assert.ok(!isMet(rain, player("playing", "news.mp3")), "it plays, but something else");
+  assert.ok(!isMet(rain, player("idle", "rain/thunderstorm.mp3")) && !isMet(rain, at("media_player.a", "unavailable")));
+  assert.ok(isMet({ on: true }, at("media_player.a", "playing")), "and without a rule of its own, on is on");
 });
 
 test("the pack's own idea of “on” is the services' idea", () => {
@@ -89,6 +95,49 @@ test("a command says whether it really worked", async () => {
   assert.deepEqual([refused.result, refused.text], ["failed", "Not allowed"]);
   assert.equal((await house({ slowCover: true }).ask("control.run", { entity: "cover.g", to: "close" })).result, "unfinished", "it began and never got there");
   await assert.rejects(house().ask("control.run", { entity: "light.nope" }), /doesn't exist/);
+});
+
+/** A speaker that a script gets playing: `wakes` ms after it was asked, or never. The script goes on while it plays. */
+function speaker({ state = "idle", script = "off", wakes = 10 } = {}) {
+  const calls = [];
+  const states = { "media_player.a": at("media_player.a", state), "script.rain": at("script.rain", script) };
+  const home = withServices([control], {
+    "ha.getStates": ({ entityIds }) => Object.fromEntries(entityIds.map((id) => [id, states[id]])),
+    "ha.callService": ({ domain, service, target, data }) => {
+      calls.push([`${domain}.${service}`, target.entity_id, data]);
+      if (service === "turn_off") states["script.rain"] = at("script.rain", "off");
+      if (service !== "turn_on" || states["script.rain"].state === "on") return; // one at a time: Home Assistant ignores a second start
+      states["script.rain"] = at("script.rain", "on");
+      if (wakes !== null) setTimeout(() => (states["media_player.a"] = { ...at("media_player.a", "playing", { media_content_id: "Thunderstorm.mp3" }), last_updated: "2" }), wakes);
+    },
+    "ha.waitFor": ({ entityId, test: ok }) =>
+      new Promise((resolve) => {
+        const end = Date.now() + 80;
+        const look = () => (ok(states[entityId]) ? resolve(states[entityId]) : Date.now() > end ? resolve(null) : setTimeout(look, 5));
+        look();
+      }),
+  });
+  const ask = (more = {}) => home.ask("control.start", { entity: "media_player.a", by: "script.rain", when: { attribute: "media_content_id", contains: "thunder" }, ...more });
+  return { ask, calls, states };
+}
+
+test("a thing with a start of its own has started once it's really on, not when its script has", async () => {
+  const quick = speaker();
+  assert.equal((await quick.ask({ data: { volume: 3 } })).result, "done");
+  assert.equal(quick.states["media_player.a"].state, "playing");
+  assert.deepEqual(quick.calls, [["script.turn_on", "script.rain", { variables: { volume: 3 } }]]);
+  assert.equal((await speaker({ wakes: null }).ask()).result, "no_response", "its script ran, and the speaker stayed quiet");
+  assert.equal((await speaker({ state: "unavailable" }).ask()).result, "done", "one that isn't reporting may still wake up");
+});
+
+test("a start script that's still busy with last time is ended first", async () => {
+  const lingering = speaker({ script: "on" });
+  assert.equal((await lingering.ask()).result, "done");
+  assert.deepEqual(lingering.calls.map(([action]) => action), ["script.turn_off", "script.turn_on"]);
+  const again = speaker({ state: "playing", script: "on" });
+  assert.equal((await again.ask({ again: true })).result, "done", "started afresh, though it said it was on");
+  assert.deepEqual(again.calls.map(([action]) => action), ["script.turn_off", "script.turn_on"]);
+  await assert.rejects(speaker().ask({ by: "script.gone" }), /script.gone doesn't exist/);
 });
 
 test("several at once, each with its own answer", async () => {

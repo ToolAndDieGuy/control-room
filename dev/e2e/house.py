@@ -236,7 +236,11 @@ YAML: dict[str, Any] = {
         "dehumidifier_filter_done": {"alias": "Dehumidifier filter done", "sequence": [{"action": "counter.reset", "target": {"entity_id": "counter.dehumidifier_filter"}}]},
         "restart_robot": {"alias": "Restart the litter robot", "icon": "mdi:restart", "sequence": [{"delay": 1}]},
         "pause_ads": {"alias": "Pause the ad blocking", "icon": "mdi:pause-circle-outline", "fields": {"minutes": {"example": 5}}, "sequence": [{"action": "input_text.set_value", "target": {"entity_id": "input_text.last_decision"}, "data": {"value": "Ads allowed for {{ minutes | default('?') }} min"}}]},
-        "sleep_sounds": {"alias": "Sleep sounds", "icon": "mdi:weather-lightning-rainy", "sequence": [{"delay": 1}]},
+        # goes on until the speaker has been quiet for half a minute, so right after a stop it's still busy with last time
+        "sleep_sounds": {"alias": "Sleep sounds", "icon": "mdi:weather-lightning-rainy", "mode": "single", "sequence": [
+            {"action": "media_player.play_media", "target": {"entity_id": "media_player.bedroom_speaker"}, "data": {"media": {"media_content_id": "rain/Thunderstorm.mp3", "media_content_type": "music"}}},
+            {"wait_for_trigger": [{"trigger": "state", "entity_id": "media_player.bedroom_speaker", "from": "playing", "for": 30}]},
+        ]},
     },
     "scene": [{"id": "good_night", "name": "Good night", "icon": "mdi:power-sleep", "entities": {"light.living_room_lamp": "off"}}],
     "automation": [

@@ -236,7 +236,7 @@ facts: [sensor.loop_estimate, { domain: light, state: "on", name: lights on }]
 
 ### cr-controls
 
-**Controls.** Buttons that tell the truth. A tap says "Turning off…" until the light is really off, and says so when it never answered. Hold one for the rest: off in 30 minutes, brightness, who switched it and when.
+**Controls.** Buttons that tell the truth. Each says what a tap does (Start, Run, Turn on), then "Turning off…" until the light is really off, or that it never answered. Hold one for its menu: off in 30 minutes, brightness, who switched it.
 
 ```yaml
 type: custom:cr-controls
@@ -250,7 +250,7 @@ entities:
   - entity: media_player.bedroom  # a start and stop of its own:
     name: Sleep sounds
     start: script.sleep_sounds
-    confirm_off: true  # starts with a tap, ends with a hold
+    confirm_off: true  # starts with a tap, ends in its menu, held
     on_when: { attribute: media_content_id, contains: Thunderstorm }
 include: [{ domain: light, area: porch }]
 ```
@@ -264,6 +264,7 @@ include: [{ domain: light, area: porch }]
 | `include` | Also find by itself. Each: [rules](#finding-entities-by-rule). |
 | `exclude` | But never these. Each: `entity`; [rules](#finding-entities-by-rule). |
 | `all_off` | A button that turns everything here off. It has to be held, and it checks that each one really went off. |
+| `verbs` | Each says what a tap does (Start, Run, Turn on). Usually `true`. |
 | `columns` | Cells in a row (0: as many as fit). |
 
 </details>

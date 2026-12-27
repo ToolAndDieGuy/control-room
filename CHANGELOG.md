@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.3 (2026-12-27)
+
+- **Buttons say what a tap does:** "Start", "Run", "Turn on", and "Stop…" or "Open…" where a menu comes first
+  (`verbs: false` leaves the words out).
+- **Holding a button always opens its menu, and the menu begins with what the button does.** Something with a start of
+  its own, like sleep sounds on a speaker, can also be started again there while it says it's playing.
+- **Something that isn't reporting no longer leaves you with nothing.** Its menu says so, and for how long, and you can
+  try to start it all the same.
+- "Starting…" stays until the speaker really plays, and it says so when it didn't. A start script that's still busy with
+  last time is ended first: Home Assistant would ignore a second start.
+- An open menu is framed together with its button, and the buttons beside it stay where they are.
+- "Since you last looked" says since when for what's still going on, and a value has as many decimals as the range next
+  to it.
+- No restart needed for the cards: update, reload Control Room, refresh the page.
+
 ## 0.3.2 (2026-12-27)
 
 - A restart of Home Assistant no longer fills "came and went", "since you last looked" and the log with what was only

@@ -1,5 +1,5 @@
-// cr-controls: buttons that tell the truth. A tap says "Turning off…" until the light is really off, and says so when
-// it never answered. Hold one for the rest: off in 30 minutes, brightness, who switched it and when.
+// cr-controls: buttons that tell the truth. Each says what a tap does (Start, Run, Turn on), then "Turning off…" until the
+// light is really off, or that it never answered. Hold one for its menu: off in 30 minutes, brightness, who switched it.
 //
 //   type: custom:cr-controls
 //   title: Quick actions
@@ -12,7 +12,7 @@
 //     - entity: media_player.bedroom                                       a start and stop of its own:
 //       name: Sleep sounds
 //       start: script.sleep_sounds
-//       confirm_off: true                                                  starts with a tap, ends with a hold
+//       confirm_off: true                                                  starts with a tap, ends in its menu, held
 //       on_when: { attribute: media_content_id, contains: Thunderstorm }
 //   include: [{ domain: light, area: porch }]
 
@@ -34,7 +34,7 @@ export const controlFields = row(
 );
 
 export class ControlsCard extends PackCard {
-  static defaults = {};
+  static defaults = { verbs: true };
   static home = true;
 
   static getStubConfig(hass) {
@@ -50,6 +50,7 @@ export class ControlsCard extends PackCard {
         include(),
         exclude(),
         yes("all_off", "A button that turns everything here off"),
+        yes("verbs", "Each says what a tap does (Start, Run, Turn on)"),
         count("columns", "Cells in a row (0: as many as fit)", { max: 8 }),
       ],
       { all_off: "It has to be held, and it checks that each one really went off." },
@@ -76,7 +77,7 @@ export class ControlsCard extends PackCard {
       ${this.config.title || off !== nothing ? this.head({ side: html`${switches ? (on.length ? `${on.length} on` : "All off") : nothing}${off}` }) : nothing}
       ${items.length ? nothing : this.row({ icon: "mdi:gesture-tap-button", name: "Nothing to work", text: "Edit this card to add controls" })}
       <div class="cells" style=${width}>
-        ${items.map((item) => control(this, item, { name: item.name || (item.found && this.config.title ? shortName(nameOf(this.hass, item.entity), this.config.title) : undefined) }))}
+        ${items.map((item) => control(this, item, { words: this.config.verbs, name: item.name || (item.found && this.config.title ? shortName(nameOf(this.hass, item.entity), this.config.title) : undefined) }))}
       </div>
     </ha-card>`;
   }

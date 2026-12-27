@@ -5,6 +5,8 @@
 //   control.run({ entity, to: "set", value: 68 })
 //   control.call({ action, target, data, entity, expect })   any action; watched if it names an entity and an expect
 //   control.many([{ entity, to }, ...])             all at once, each with its own answer
+//   control.start({ entity, by: "script.x", when })  a thing with a start of its own: runs that, and watches the thing
+//                                                   itself (a speaker takes a while to play after its script has run)
 //
 // The answer: { result, text, tookMs }, result being
 //   "done"          it happened                       "no_response"  accepted, but nothing changed in time
@@ -14,11 +16,13 @@
 import { commandFor, isMet } from "../core/commands.js";
 import { CRError, ERR, defineModule, toCRError } from "../core/contracts.js";
 
+const START_MS = 45000; // a speaker has to wake up, connect and load before it plays
+
 export default defineModule({
   id: "control",
   kind: "service",
   description: "Commands with feedback: sends an action and watches the entity until it has really happened.",
-  provides: ["control.run", "control.call", "control.many"],
+  provides: ["control.run", "control.call", "control.many", "control.start"],
   requires: ["ha.callService", "ha.getStates", "ha.waitFor"],
   emits: ["control.result"],
   create(ctx) {
@@ -73,9 +77,29 @@ export default defineModule({
       return send({ ...command, entity, before, target: { entity_id: entity }, data: { ...command.data, ...data } });
     };
 
+    // when: { attribute, contains }, how the thing says it's on; again: it says it's on already, start it all the same
+    const start = async ({ entity, by, data, when, again = false } = {}) => {
+      const [before, starter] = [await stateOf(entity), await stateOf(by)];
+      if (!starter) throw new CRError(ERR.INVALID, `${by} doesn't exist in Home Assistant`);
+      const command = commandFor(starter, "run", data);
+      if (!command) throw new CRError(ERR.INVALID, `${by} can't start anything`);
+      // a script that is still busy with last time would be left as it is, and the start with it
+      if (by.startsWith("script.") && starter.state === "on")
+        await ctx.request("ha.callService", { domain: "script", service: "turn_off", target: { entity_id: by } }, { timeout: 15000 }).catch(() => {});
+      return send({
+        ...command,
+        target: { entity_id: by },
+        entity,
+        before,
+        expect: again ? { changed: true } : { on: true, attribute: when?.attribute, contains: when?.contains },
+        timeoutMs: START_MS,
+      });
+    };
+
     return {
       actions: {
         "control.run": run,
+        "control.start": start,
         "control.call": async ({ action, target, data = {}, entity, expect, timeoutMs, moving, finishMs } = {}) =>
           send({ action, target, data, entity, expect, timeoutMs, moving, finishMs, before: entity ? await stateOf(entity) : undefined }),
         "control.many": async ({ items = [] } = {}) =>

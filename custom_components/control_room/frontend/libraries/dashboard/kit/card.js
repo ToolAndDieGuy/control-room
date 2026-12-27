@@ -192,7 +192,7 @@ export class PackCard extends ControlRoomCard {
   // doing --------------------------------------------------------------------------------------------------------------
 
   /** Work an entity and say how it went on its own line. Resolves with the answer (services/control.js). */
-  async send(entity, to, { value, key = entity, doing = null, action = "control.run", payload = null } = {}) {
+  async send(entity, to, { value, key = entity, doing = null, missed = "Didn't respond", action = "control.run", payload = null } = {}) {
     this._works.set(key, { text: doing ?? DOING[to] ?? "Working", level: "busy" });
     this.requestUpdate();
     let answer;
@@ -204,8 +204,8 @@ export class PackCard extends ControlRoomCard {
     if (answer.result === "done" || answer.result === "sent") {
       this._works.delete(key);
     } else {
-      const text = { no_response: "Didn't respond", unfinished: "Started, but didn't finish" }[answer.result] ?? (answer.text || "Didn't work");
-      const work = { text, level: "warning", retry: () => this.send(entity, to, { value, key, doing, action, payload }) };
+      const text = { no_response: missed, unfinished: "Started, but didn't finish" }[answer.result] ?? (answer.text || "Didn't work");
+      const work = { text, level: "warning", retry: () => this.send(entity, to, { value, key, doing, missed, action, payload }) };
       this._works.set(key, work);
       setTimeout(() => {
         if (this._works.get(key) !== work) return;

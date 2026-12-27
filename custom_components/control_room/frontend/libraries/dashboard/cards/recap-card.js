@@ -75,12 +75,12 @@ export class RecapCard extends PackCard {
       if (!record.times || (record.last ?? 0) < from) continue;
       const still = now.has(record.key);
       lines.push({
-        t: record.last,
+        t: (still && record.came) || record.last,
         order: record.p,
         icon: record.icon,
         level: still ? record.level : "normal",
         name: record.system,
-        text: html`${record.message} <span class="note">${record.times > 1 ? `${record.times} times` : still ? "since then, and still" : `for ${record.stays < 60000 ? "under a minute" : long(record.stays)}`}</span>`,
+        text: html`${record.message} <span class="note">${record.times > 1 ? `${record.times} times` : still ? "still there" : `for ${record.stays < 60000 ? "under a minute" : long(record.stays)}`}</span>`,
         press: record.view ? { tap: () => this.page(record.view) } : record.entity ? { tap: () => this.details(record.entity) } : null,
       });
     }

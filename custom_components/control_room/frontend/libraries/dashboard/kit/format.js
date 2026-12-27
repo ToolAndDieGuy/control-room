@@ -129,6 +129,13 @@ export function valueText(hass, state, value) {
 export const plainNumber = (hass, value) => number(value, hass, Number.isInteger(value) ? 0 : decimalsFor(value));
 /** From the lowest to the highest: "64 to 69 °F". */
 export const rangeText = (hass, state, low, high) => `${lasts(state) ? valueText(hass, state, low) : plainNumber(hass, low)} to ${valueText(hass, state, high)}`;
+/** A value's parts next to its range: "13 V" beside "13.3 to 13.4 V" looks wrong, so it gets the decimals the range has. */
+export function partsBeside(hass, state, low, high) {
+  const parts = stateParts(hass, state);
+  const fine = plainNumber(hass, Number(state.state));
+  const whole = lasts(state) || (Number.isInteger(low) && Number.isInteger(high));
+  return whole || fine.length <= String(parts.value).length ? parts : { ...parts, value: fine };
+}
 
 /** An amount of money in the home's own currency ("$170.52"); whole amounts from a hundred on. */
 export function money(value, hass) {

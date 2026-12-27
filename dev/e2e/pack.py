@@ -170,6 +170,49 @@ async def overview(p: Pack) -> None:
     check(p.page.url.endswith("/gallery-page/homestead"), "alarms: a tap opens its page")
 
 
+async def sleep_sounds(p: Pack, quick) -> None:
+    """A speaker with a start of its own: what a tap does is written on it, and its menu can always start it."""
+    speaker, tile = "media_player.bedroom_speaker", line(quick, "Sleep sounds")
+
+    async def says(words: str) -> bool:
+        return " ".join((await tile.inner_text()).split()) == f"Sleep sounds {words}"
+
+    words = {name: " ".join((await line(quick, name).inner_text()).split()) for name in ("All lights off", "Good night", "Restart the litter robot")}
+    check(words["All lights off"].endswith("Run") and words["Good night"].endswith("Use") and words["Restart the litter robot"].endswith("Run…"), f"controls: each says what a tap does {words}")
+    check(await says("Playing Stop…"), "controls: and one that's guarded says there's a step in between")
+    await tile.click()
+    await p.page.wait_for_timeout(700)
+    check((await p.state(speaker))["state"] == "playing" and await button(quick, "Hold: stop it").count() == 1, "controls: one that's only guarded while on isn't ended by a tap")
+    check(await button(quick, "Start it again").count() == 1, "controls: its menu can start it afresh")
+    await p.confirm(button(quick, "Hold: stop it"))
+    check(await p.until(speaker, lambda s: s["state"] != "playing"), "controls: held, it ends")
+    await p.page.wait_for_timeout(600)
+    check(await says("Idle Start"), "controls: then a tap starts it, and it says so")
+    await tile.click()
+    await p.page.wait_for_timeout(500)
+    check(await says("Starting…"), "controls: starting, until the speaker really plays")
+    check(await p.until(speaker, "playing"), "controls: a tap starts it, right after it was stopped")
+    check(await p.sees(quick, "Stop…"), "controls: and then it says it plays")
+    http("POST", "/api/services/media_player/media_stop", {"entity_id": speaker}, p.token)
+    await p.until(speaker, "idle")
+    await p.page.wait_for_timeout(500)
+    check((await p.state("script.sleep_sounds"))["state"] == "on", "controls: (its script is still busy with last time, and Home Assistant would ignore another start)")
+    await p.hold(tile)
+    await button(quick, "Start it").click()
+    check(await p.until(speaker, "playing"), "controls: held, its menu starts it as well")
+    await p.sees(quick, "Stop…")
+    gone = {k: v for k, v in (await p.state(speaker))["attributes"].items() if k in ("friendly_name", "supported_features")}
+    for how in ("click", "hold"):
+        http("POST", f"/api/states/{speaker}", {"state": "unavailable", "attributes": gone}, p.token)
+        await p.page.wait_for_timeout(500)
+        await (tile.click() if how == "click" else p.hold(tile))
+        check(await p.sees(quick, "Try to start it", 3), f"controls: one that isn't reporting opens its menu on a {how}, and can be tried")
+        if how == "click":
+            await tile.click()
+    await button(quick, "Try to start it").click()
+    check(await p.until(speaker, "playing"), "controls: and it may well wake up")
+
+
 async def rooms(p: Pack) -> None:
     await p.open("rooms")
     card = p.card("controls", "Outside")
@@ -201,15 +244,7 @@ async def rooms(p: Pack) -> None:
     check(await p.until("script.restart_robot", lambda s: s["attributes"].get("last_triggered") != ran), "controls: held, it runs")
     await line(quick, "Pause the ad blocking").click()
     check(await p.until("input_text.last_decision", "Ads allowed for 5 min"), "controls: a script is given what the card says")
-    await line(quick, "Sleep sounds").click()
-    await p.page.wait_for_timeout(700)
-    check((await p.state("media_player.bedroom_speaker"))["state"] == "playing" and await button(quick, "Hold: stop it").count() == 1, "controls: one that's only guarded while on isn't ended by a tap")
-    await p.confirm(button(quick, "Hold: stop it"))
-    check(await p.until("media_player.bedroom_speaker", lambda s: s["state"] != "playing"), "controls: held, it ends")
-    ran = (await p.state("script.sleep_sounds"))["attributes"].get("last_triggered")
-    await p.page.wait_for_timeout(600)
-    await line(quick, "Sleep sounds").click()
-    check(await p.until("script.sleep_sounds", lambda s: s["attributes"].get("last_triggered") != ran), "controls: and a tap starts it again")
+    await sleep_sounds(p, quick)
 
     on = p.card("on-now")
     before = await on.locator(".row").count()

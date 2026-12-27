@@ -19,7 +19,7 @@ import { PackCard, css, html, nothing } from "../kit/card.js";
 import { gaugeBar, sparkline } from "../kit/draw.js";
 import { isAway, listed, nameOf, shortName } from "../kit/entities.js";
 import { LEVEL_OPTIONS, choose, count, exclude, form, include, limits, list, row, text, yes } from "../kit/form.js";
-import { ago, ahead, isNumeric, isOffline, isTime, rangeText, span, stateParts, stateText, valueText } from "../kit/format.js";
+import { ago, ahead, isNumeric, isOffline, isTime, partsBeside, rangeText, span, stateParts, stateText, valueText } from "../kit/format.js";
 import { hasLimits, judge, normalRange, rank, stateLevel } from "../kit/levels.js";
 import { lowHigh, outlook } from "../models/outlook.js";
 
@@ -111,6 +111,7 @@ export class ReadingsCard extends PackCard {
         out.said = `${valueText(this.hass, state, next.reaches.at)} in about ${span(next.reaches.inMs)}`;
       } else if (day && day.high > day.low) {
         out.said = rangeText(this.hass, state, day.low, day.high);
+        out.parts = partsBeside(this.hass, state, day.low, day.high);
       }
       return out;
     }

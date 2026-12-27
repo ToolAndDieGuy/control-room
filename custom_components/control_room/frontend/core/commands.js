@@ -6,6 +6,7 @@
 //   isMet(expect, state, before)        -> has it happened?
 //
 // expect: { states: [...] } | { attribute, value } | { value } | { changed: true } | null (nothing to wait for)
+//         | { on: true, attribute, contains }: on, and (when given) with that in the attribute: "plays the thunderstorm"
 // moving: states on the way there (opening, locking): it's working, so the wait for the end is longer (finishMs)
 
 const ON_OFF = new Set([
@@ -206,6 +207,10 @@ export function isMet(expect, state, before) {
   if (!state) return false;
   if (expect.states) return expect.states.includes(state.state);
   if (expect.notStates) return !expect.notStates.includes(state.state) && state.state !== "unavailable";
+  if (expect.on !== undefined) {
+    const says = String(state.attributes?.[expect.attribute] ?? "").toLowerCase();
+    return (isOn(state) && says.includes(String(expect.contains ?? "").toLowerCase())) === expect.on;
+  }
   if (expect.attribute !== undefined) {
     const now = state.attributes?.[expect.attribute];
     return expect.near !== undefined ? near(now, expect.value, expect.near) : now === expect.value;

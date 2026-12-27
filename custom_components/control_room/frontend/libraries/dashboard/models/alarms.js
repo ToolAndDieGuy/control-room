@@ -119,7 +119,8 @@ function settled(rows, starts) {
 
 /**
  * What came and went, from the sensor's own past: [{ key, system, message, icon, entity, view, level, times, last, stays }],
- * the latest first. `times` counts how often it came, `last` is when it last cleared, `stays` how long it lasted at most.
+ * the latest first. `times` counts how often it came, `last` is when it last cleared, `stays` how long it lasted at most,
+ * `came` when it came, for one that's `still` there.
  * rows: [{ t, state, attributes }] oldest first; starts: when Home Assistant started, and what it wrote then says nothing.
  */
 export function cameAndWent(rows, { now = Date.now(), starts = [] } = {}) {
@@ -160,7 +161,7 @@ export function cameAndWent(rows, { now = Date.now(), starts = [] } = {}) {
     present = new Set(items.keys());
   }
   return [...seen.values()]
-    .map(({ from, index, since, ...record }) => ({ ...record, still: from !== null, last: record.last ?? (from !== null ? now : null) }))
+    .map(({ from, index, since, ...record }) => ({ ...record, still: from !== null, came: from, last: record.last ?? (from !== null ? now : null) }))
     .sort((a, b) => b.last - a.last);
 }
 
