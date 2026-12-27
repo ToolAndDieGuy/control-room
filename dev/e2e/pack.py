@@ -197,6 +197,17 @@ async def rooms(p: Pack) -> None:
     check((await p.state("script.restart_robot"))["attributes"].get("last_triggered") == ran, "controls: a guarded one does nothing on a tap")
     await p.confirm(button(quick, "Hold: run it"))
     check(await p.until("script.restart_robot", lambda s: s["attributes"].get("last_triggered") != ran), "controls: held, it runs")
+    await line(quick, "Pause the ad blocking").click()
+    check(await p.until("input_text.last_decision", "Ads allowed for 5 min"), "controls: a script is given what the card says")
+    await line(quick, "Sleep sounds").click()
+    await p.page.wait_for_timeout(700)
+    check((await p.state("media_player.bedroom_speaker"))["state"] == "playing" and await button(quick, "Hold: stop it").count() == 1, "controls: one that's only guarded while on isn't ended by a tap")
+    await p.confirm(button(quick, "Hold: stop it"))
+    check(await p.until("media_player.bedroom_speaker", lambda s: s["state"] != "playing"), "controls: held, it ends")
+    ran = (await p.state("script.sleep_sounds"))["attributes"].get("last_triggered")
+    await p.page.wait_for_timeout(600)
+    await line(quick, "Sleep sounds").click()
+    check(await p.until("script.sleep_sounds", lambda s: s["attributes"].get("last_triggered") != ran), "controls: and a tap starts it again")
 
     on = p.card("on-now")
     before = await on.locator(".row").count()
@@ -211,6 +222,15 @@ async def rooms(p: Pack) -> None:
     room = p.card("room", "Living Room")
     await line(room, "Lamp").click()
     check(await p.until("light.living_room_lamp", "on"), "room: a tap switches it")
+    await line(room, "House thermostat").click()
+    await p.page.wait_for_timeout(700)
+    check((await p.state("climate.house"))["state"] == "heat", "room: a tap never switches the heating off")
+    await line(room, "House thermostat").click()
+    http("POST", "/api/services/switch/turn_on", {"entity_id": "switch.living_room_tree"}, p.token)
+    check(await p.until("switch.living_room_tree", "on") and await p.sees(room, "4 on"), "room: it counts what's on")
+    await p.confirm(room.locator("button.btn", has_text=" on").first)
+    check(await p.until("light.living_room_lamp", "off"), "room: held, the room goes off")
+    check((await p.state("switch.living_room_tree"))["state"] == "on", "room: but not a plug it found by itself")
 
     entry = p.card("entry")
     await p.confirm(button(entry, "Hold to lock up"))
@@ -296,6 +316,8 @@ async def charts(p: Pack) -> None:
     check(await guests.locator("tbody tr").count() == 5, "table: rows found by label and pattern")
     ran = p.card("runtime")
     check("34 times" in await p.says(ran), "runtime: counts every start")
+    ran_last = p.card("table", "Automations")
+    check("Never" in await p.says(ran_last), "table: how long ago an attribute's time was, or never")
 
 
 async def upkeep(p: Pack) -> None:
@@ -382,7 +404,8 @@ async def day(p: Pack) -> None:
 
     situation = p.card("situation")
     text = await p.says(situation)
-    check("1 warning" in text and "Alex" in text and "Sam" in text and "Cloudy" in text, "situation: the house, the people and the weather in one look")
+    check("1 warning" in text and "Alex" in text and "Dad away" in text and "Cloudy" in text, "situation: the house, the people and the weather in one look")
+    check("Laundry 412 W" in text and "Bassinet baseline" in text and "On generator" not in text, "situation: what's going on, with its value where you ask for one")
     weather = p.card("weather")
     check("Hard freeze: check the coop heater" in await p.says(weather), "weather: your own heads-up, in your words")
 
@@ -409,6 +432,37 @@ async def day(p: Pack) -> None:
     check(await p.card("note", "Folded").get_by_text("Hidden until you open it.").count() == 1, "note: and stays as you left it")
     text = await p.says(p.card("note", "How recirculation"))
     check("the loop is under 1" in text and "[[" not in text, "note: live values in its text")
+
+
+# what isn't there ------------------------------------------------------------------------------------------------------
+NOT_THERE = {
+    "sensor.": "sensor.gone_", "light.": "light.gone_", "switch.": "switch.gone_", "binary_sensor.": "binary_sensor.gone_", "lock.": "lock.gone_", "cover.": "cover.gone_",
+    "climate.": "climate.gone_", "script.": "script.gone_", "scene.": "scene.gone_", "automation.": "automation.gone_", "media_player.": "media_player.gone_", "person.": "person.gone_",
+    "counter.": "counter.gone_", "schedule.": "schedule.gone_", "input_number.": "input_number.gone_", "input_boolean.": "input_boolean.gone_", "input_select.": "input_select.gone_",
+    "input_datetime.": "input_datetime.gone_", "weather.": "weather.gone_", "sun.": "sun.gone_",
+}
+
+
+async def gone(p: Pack) -> None:
+    """The same page after everything it shows was removed from Home Assistant: every card says so and none breaks."""
+    page = json.dumps(gallery.dashboard())
+    for real, missing in NOT_THERE.items():
+        page = page.replace(f'"{real}', f'"{missing}').replace(f"[[{real}", f"[[{missing}")
+    await ws(p.page, {"type": "lovelace/dashboards/create", "url_path": "gone-page", "title": "Gone", "mode": "storage", "require_admin": False, "show_in_sidebar": False})
+    await ws(p.page, {"type": "lovelace/config/save", "url_path": "gone-page", "config": json.loads(page)})
+    problems = []
+    for group in gallery.GROUPS:
+        await p.page.goto(f"{BASE}/gone-page/{group}")
+        await p.page.locator("hui-sections-view").first.wait_for(timeout=40000)
+        await p.page.wait_for_timeout(2500)
+        problems += [f"{group}: {what}" for what in (await p.page.evaluate(AUDIT))["out"]]
+        broken = await p.page.locator("hui-error-card").count()
+        if broken:
+            problems.append(f"{group}: {broken} broken")
+    check(not problems, f"a page whose entities are all gone still draws {problems[:6] or ''}")
+    await p.page.goto(f"{BASE}/gone-page/rooms")
+    quick = p.card("controls", "Quick actions")
+    check(await p.sees(quick, "Doesn't exist"), "controls: says what doesn't exist")
 
 
 # the settings forms --------------------------------------------------------------------------------------------------
@@ -457,7 +511,64 @@ async def forms(p: Pack) -> None:
     check(all(named.get(f"cr-{kind}", ("", ""))[1] for kind in CARDS), "every card is in the card picker, with a description")
 
 
-ALL = {"overview": overview, "rooms": rooms, "machines": machines, "charts": charts, "upkeep": upkeep, "day": day, "forms": forms}
+EDITS = """async (configs) => {
+  const hass = document.querySelector('home-assistant').hass;
+  const place = document.querySelector('home-assistant').shadowRoot.querySelector('home-assistant-main').shadowRoot;
+  const out = [];
+  for (const config of configs) {
+    const type = config.type.slice(7);
+    try {
+      const editor = await customElements.get(type).getConfigElement();
+      let saved = null;
+      editor.addEventListener('config-changed', (e) => (saved = e.detail.config));
+      editor.hass = hass;
+      editor.setConfig(config);
+      place.append(editor);
+      const form = editor.querySelector('ha-form');
+      await form.updateComplete;
+      await new Promise((r) => setTimeout(r, 60));
+      if (saved) out.push(`${type}: looking at its settings changes them`);
+      const drawn = form.shadowRoot.querySelectorAll('ha-selector').length;
+      if (drawn !== form.schema.length) out.push(`${type}: ${drawn} of ${form.schema.length} settings drawn`);
+      for (const f of form.schema) {
+        const value = form.data[f.name];
+        if (f.selector.object?.multiple && value !== undefined && !(Array.isArray(value) && value.every((row) => row && typeof row === 'object'))) out.push(`${type}: ${f.name} isn't rows: ${JSON.stringify(value).slice(0, 80)}`);
+      }
+      // one setting changed, as the form says it: only that one is different afterwards
+      form.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { ...form.data, title: 'New title' } }, bubbles: true, composed: true }));
+      if (JSON.stringify(Object.fromEntries(Object.entries(saved ?? {}).filter(([k]) => k !== 'title'))) !== JSON.stringify(Object.fromEntries(Object.entries(config).filter(([k]) => k !== 'title')))) out.push(`${type}: more than the title changed: ${JSON.stringify(saved).slice(0, 200)}`);
+      if (saved?.title !== 'New title') out.push(`${type}: the change isn't saved`);
+      editor.remove();
+    } catch (err) { out.push(`${type}: ${err.message}`); }
+  }
+  return out;
+}"""
+
+
+async def edits(p: Pack) -> None:
+    """Home Assistant's own card dialog, on cards written the short way."""
+    await p.open("overview")
+    configs = [card for sections in gallery.GROUPS.values() for cards in sections for card in cards]
+    problems = await p.page.evaluate(EDITS, configs)
+    check(not problems, f"settings: every card of the gallery opens with its rows, and only what's changed changes {problems[:5] or ''}")
+    await p.page.goto(f"{BASE}/gallery-page/rooms?edit=1")
+    quick = p.card("controls", "Quick actions")
+    await quick.wait_for(timeout=40000)
+    await p.page.wait_for_timeout(2500)
+    await quick.scroll_into_view_if_needed()
+    await p.page.wait_for_timeout(500)
+    box = await quick.bounding_box()
+    await p.page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 30)
+    dialog = p.page.locator("hui-dialog-edit-card")
+    await dialog.locator("cr-card-editor ha-form").first.wait_for(timeout=15000)
+    await p.page.wait_for_timeout(1500)
+    rows = await dialog.locator("ha-selector-object").first.evaluate("(el) => el.shadowRoot.textContent + [...el.shadowRoot.querySelectorAll('*')].map((e) => e.headline ?? '').join(' ')")
+    check("All lights off" in rows and "[object" not in rows, "settings: in the card dialog, an entry that is only an entity is a row with its name")
+    await p.page.screenshot(path=f"{WORK}/shots/edit-dialog.png")
+    await p.close_dialog()
+
+
+ALL = {"overview": overview, "rooms": rooms, "machines": machines, "charts": charts, "upkeep": upkeep, "day": day, "gone": gone, "forms": forms, "edits": edits}
 
 
 async def sizes(token: str) -> None:

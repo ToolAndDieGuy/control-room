@@ -79,7 +79,8 @@ export const decimalsFor = (value) => {
 };
 export function number(value, hass, decimals = decimalsFor(value)) {
   if (!Number.isFinite(value)) return "—";
-  return new Intl.NumberFormat(lang(hass), { minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(value);
+  const nothing = Math.abs(value) < 0.5 / 10 ** decimals; // never "-0"
+  return new Intl.NumberFormat(lang(hass), { minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(nothing ? 0 : value);
 }
 
 export const OFFLINE = new Set(["unavailable", "unknown"]);
@@ -113,17 +114,20 @@ export function stateParts(hass, state) {
 }
 
 const FIRST_NUMBER = /[-\u2212]?\d(?:[\d.,'\u00a0\u202f ]*\d)?/;
+const lasts = (state) => state?.attributes?.device_class === "duration";
 
-/** A number in an entity's own unit, as short as it can be said ("1,000 ppm", "64.5 °F", "32 °F"). */
+/** A number in an entity's own unit, as short as it can be said ("1,000 ppm", "64.5 °F", "32 °F"; a time: "25 min 24 s"). */
 export function valueText(hass, state, value) {
   if (!Number.isFinite(value)) return "";
   const said = number(value, hass, Number.isInteger(value) ? 0 : decimalsFor(value));
-  if (hass?.formatEntityState && isNumeric(state)) return hass.formatEntityState(state).replace(FIRST_NUMBER, said);
+  if (hass?.formatEntityState && isNumeric(state)) return lasts(state) ? hass.formatEntityState(state, String(value)) : hass.formatEntityState(state).replace(FIRST_NUMBER, said);
   const unit = state?.attributes?.unit_of_measurement;
   return `${said}${unit ? ` ${unit}` : ""}`;
 }
-/** The same without its unit, for the first of two ("64 to 69 °F"). */
+/** The same without its unit, where that's said next to it. */
 export const plainNumber = (hass, value) => number(value, hass, Number.isInteger(value) ? 0 : decimalsFor(value));
+/** From the lowest to the highest: "64 to 69 °F". */
+export const rangeText = (hass, state, low, high) => `${lasts(state) ? valueText(hass, state, low) : plainNumber(hass, low)} to ${valueText(hass, state, high)}`;
 
 /** An amount of money in the home's own currency ("$170.52"); whole amounts from a hundred on. */
 export function money(value, hass) {

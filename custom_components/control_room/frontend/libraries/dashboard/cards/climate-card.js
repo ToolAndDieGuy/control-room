@@ -13,7 +13,7 @@
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { items, nameOf } from "../kit/entities.js";
 import { decimal, entity, form, list, row, text } from "../kit/form.js";
-import { isOffline, long, number, sentence, silentFor, span } from "../kit/format.js";
+import { isOffline, long, number, sentence, span } from "../kit/format.js";
 import { isWorking } from "../kit/on.js";
 import { outlook } from "../models/outlook.js";
 import { runs } from "../models/runs.js";
@@ -96,7 +96,7 @@ export class ClimateCard extends PackCard {
     const state = this.state(item.entity);
     const name = nameOf(this.hass, item.entity, item.name);
     if (!state || isOffline(state)) {
-      return html`<div class="cell zone offline">${this.row({ icon: item.icon || "mdi:thermostat", name, text: state ? silentFor(this.since(state)) : "Doesn't exist", press: { tap: () => this.details(item.entity) } })}</div>`;
+      return html`<div class="cell zone offline">${this.row({ icon: item.icon || "mdi:thermostat", name, text: this.silence(state), press: { tap: () => this.details(item.entity) } })}</div>`;
     }
     const a = state.attributes;
     const draft = this._drafts.get(item.entity);

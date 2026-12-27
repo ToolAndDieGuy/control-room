@@ -45,7 +45,7 @@ const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function choices(selector) {
   const options = selector.select?.custom_value ? null : selector.select?.options;
-  return options ? `: ${options.map((o) => `\`${o.value ?? o}\`${(o.label ?? "") && String(o.label).toLowerCase() !== String(o.value).toLowerCase() ? ` (${lower(o.label)})` : ""}`).join(", ")}` : "";
+  return options ? `: ${options.map((o) => `${o.value === "" ? "nothing" : `\`${o.value ?? o}\``}${(o.label ?? "") && String(o.label).toLowerCase() !== String(o.value).toLowerCase() ? ` (${lower(o.label)})` : ""}`).join(", ")}` : "";
 }
 const lower = (text) => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);
 
@@ -74,7 +74,7 @@ function options(cls) {
     const start = cls.defaults?.[field.name];
     const usual = start === undefined || typeof start === "object" ? "" : ` Usually \`${start}\`.`;
     const help = computeHelper?.(field);
-    return `| \`${field.name}\` | ${cap(label)}${choices(field.selector ?? {})}.${help ? ` ${help}` : ""}${list ? ` Each: ${inside(list)}.` : ""}${usual} |`.replace(/([.!?])\.( |$)/g, "$1$2");
+    return `| \`${field.name}\` | ${cap(label)}${choices(field.selector ?? {})}.${help ? ` ${help}` : ""}${list ? ` ${field.selector.object.multiple ? "Each" : "With"}: ${inside(list)}.` : ""}${usual} |`.replace(/([.!?])\.( |$)/g, "$1$2");
   });
 }
 

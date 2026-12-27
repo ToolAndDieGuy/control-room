@@ -79,10 +79,11 @@ async def test_a_page_asks_for_everything_at_once(hass: HomeAssistant, hass_clie
     files = json.loads(re.search(r"^const files = (\[.*\]);$", loader, re.M)[1])
     root = entry.runtime_data.server.root
     services = {f"services/{p.name}" for p in (root / "services").glob("*.js")}
-    pack = {p.relative_to(root).as_posix() for p in (root / "libraries/dashboard").rglob("*.js")}
+    editor = "libraries/dashboard/kit/editor.js"  # only wanted once someone edits a card
+    pack = {p.relative_to(root).as_posix() for p in (root / "libraries/dashboard").rglob("*.js")} - {editor}
     assert files[0] == "core/runtime.js"
     assert services | pack | {"sdk/index.js", "vendor/lit.js", "core/commands.js", "libraries/core/index.js"} <= set(files)
-    assert not [f for f in files if f.startswith("panel/")]
+    assert not [f for f in files if f.startswith("panel/") or f == editor]
     assert len(files) == len(set(files)) and all((root / f).is_file() for f in files)
 
     url = f"/control_room_static/v/{entry.runtime_data.server.digest}/vendor/lit.js"

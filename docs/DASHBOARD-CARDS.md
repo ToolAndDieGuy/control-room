@@ -101,10 +101,12 @@ alarms: sensor.control_room_alarms
 page: overview  # where the state of the house leads
 weather: weather.home
 temperature: sensor.outside  # your own reading
-people: [person.alex, person.sam]  # everyone Home Assistant can place, when you don't say
+people: [person.alex, { entity: person.sam, name: Dad }]  # everyone Home Assistant can place, when you don't say
 running:  # said only while it's true
   - { entity: binary_sensor.engine, name: Generator running, icon: mdi:engine }
   - { entity: sensor.power_source, state: Generator, name: On generator power, level: warning }
+  - { entity: sensor.washer_power, above: 50, name: Laundry }  # while it's over 50, with its value
+  - { entity: sensor.crib, state: [level1, level2], show_state: true }  # what it says, instead of for how long
 ```
 
 <details><summary>Every setting</summary>
@@ -117,10 +119,10 @@ running:  # said only while it's true
 | `weather` | Weather. |
 | `temperature` | Your own temperature outside. |
 | `sun` | Next sunrise or sunset. Usually `true`. |
-| `people` | People (empty: everyone it can place). |
+| `people` | People (empty: everyone it can place). Each: `entity`, `name`. |
 | `no_people` | Leave people out. |
-| `running` | Say when this is going on. Shown only while it's true, with how long it has been. Each: `entity`, `name`, `icon`; `state` while it says (empty: on); `level` colour: `advisory` (for your information (blue)), `warning` (warning (amber)), `alarm` (alarm (red)). |
-| `facts` | Always say these. |
+| `running` | Say when this is going on. Shown only while it's true: for how long, or its value when it's about a number. Each: `entity`, `name`, `icon`; `state` while it says (empty: while it's on); `above` or while its value is above; `show_state` with what it says, instead of for how long; `level` colour: `advisory` (for your information (blue)), `warning` (warning (amber)), `alarm` (alarm (red)). |
+| `facts` | Always say these. Each: `name`, `entity`; `state` that say (on, open, 0; empty: that report); `zero` say this when there are none; `exclude` but never count; [rules](#finding-entities-by-rule). |
 
 </details>
 
@@ -190,6 +192,7 @@ systems:
     alarms: [Power, Generator]  # or: only what these are called in the alarm list
     running: [binary_sensor.engine]  # blue while any of these is on
     facts: [sensor.utility_voltage, { domain: light, state: "on", name: lights on }]  # a state, or how many fit
+  - { name: Journal, icon: mdi:timeline-text-outline, page: journal, note: Alerts and events }  # only a way there
 ```
 
 The colour comes from the alarm list, so every limit is written down once, and a cell can never disagree with it.
@@ -200,7 +203,7 @@ The colour comes from the alarm list, so every limit is written down once, and a
 |---|---|
 | `title` | Title. |
 | `alarms` | Alarm list. Usually `sensor.control_room_alarms`. |
-| `systems` | Systems. A cell turns amber or red when the alarm list has something for its page. Each: `name`, `icon`; `page` page it opens (e.g. power); `facts` what to say about it; `running` blue while one of these is on; `alarms` only alarms named (empty: all of its page). |
+| `systems` | Systems. A cell turns amber or red when the alarm list has something for its page. Each: `name`, `icon`; `page` page it opens (e.g. power); `facts` what to say about it (each: `name`, `entity`; `state` that say (on, open, 0; empty: that report); `zero` say this when there are none; `exclude` but never count; [rules](#finding-entities-by-rule)); `running` blue while one of these is on; `alarms` only alarms named (empty: all of its page); `note` say this, when there's nothing to measure. |
 | `columns` | Cells in a row (0: as many as fit). |
 
 </details>
@@ -226,7 +229,7 @@ facts: [sensor.loop_estimate, { domain: light, state: "on", name: lights on }]
 | `icon` | Icon. |
 | `page` | Page it opens. |
 | `systems` | Alarms about. The names they have in the alarm list: Power, Garage, Batteries. Empty: everything of its page. |
-| `facts` | What to say about it. |
+| `facts` | What to say about it. Each: `name`, `entity`; `state` that say (on, open, 0; empty: that report); `zero` say this when there are none; `exclude` but never count; [rules](#finding-entities-by-rule). |
 | `alarms` | Alarm list. Usually `sensor.control_room_alarms`. |
 
 </details>
@@ -242,10 +245,12 @@ all_off: true  # a button to hold that turns off everything here that's on
 entities:
   - light.kitchen
   - { entity: script.reboot_tv, confirm: true }  # only works held down
+  - { entity: script.pause_ads, data: { minutes: 5 } }  # what its script is given
   - { entity: switch.heater, watts: sensor.heater_power }  # shows what it draws while on
   - entity: media_player.bedroom  # a start and stop of its own:
     name: Sleep sounds
     start: script.sleep_sounds
+    confirm_off: true  # starts with a tap, ends with a hold
     on_when: { attribute: media_content_id, contains: Thunderstorm }
 include: [{ domain: light, area: porch }]
 ```
@@ -255,7 +260,7 @@ include: [{ domain: light, area: porch }]
 | Setting | |
 |---|---|
 | `title` | Title. |
-| `entities` | Controls. Each: `entity`, `name`, `icon`; `confirm` has to be held (reboots, doors, anything you'd regret); `watts` shows this power reading while on; `start` started by this script instead; `text_on` say when on; `text_off` say when off. |
+| `entities` | Controls. Each: `entity`, `name`, `icon`; `confirm` has to be held (reboots, doors, anything you'd regret); `confirm_off` only ending it has to be held; `watts` shows this power reading while on; `start` started by this script instead; `text_on` say when on; `text_off` say when off; `data` what to give its script. |
 | `include` | Also find by itself. Each: [rules](#finding-entities-by-rule). |
 | `exclude` | But never these. Each: `entity`; [rules](#finding-entities-by-rule). |
 | `all_off` | A button that turns everything here off. It has to be held, and it checks that each one really went off. |
@@ -281,7 +286,7 @@ exclude: [{ entity: light.led_ring }]
 | Setting | |
 |---|---|
 | `title` | Title. Usually `On right now`. |
-| `entities` | Also watch these. |
+| `entities` | Also watch these. Each: `entity`, `name`, `icon`. |
 | `include` | Look for (empty: lights, fans, TVs and speakers). Each: [rules](#finding-entities-by-rule). |
 | `exclude` | But never these. Each: `entity`; [rules](#finding-entities-by-rule). |
 | `long_after` | Call it long after. Usually `6`. |
@@ -303,6 +308,8 @@ hide: [{ entity: light.led_ring }, { match: "switch.*_led" }]
 temperature: sensor.kitchen_temperature  # when the area has more than one
 ```
 
+Holding "3 on" turns the room off: its lights, fans and players, and what you listed yourself. A plug it found by itself stays on, since it could be a freezer's.
+
 <details><summary>Every setting</summary>
 
 | Setting | |
@@ -311,7 +318,7 @@ temperature: sensor.kitchen_temperature  # when the area has more than one
 | `title` | Name (empty: the room's). |
 | `icon` | Icon (empty: the room's). |
 | `folded` | Only show what's on until the title is tapped. |
-| `entities` | These first, and with your own names. Each: `entity`, `name`, `icon`; `confirm` has to be held (reboots, doors, anything you'd regret); `watts` shows this power reading while on; `start` started by this script instead; `text_on` say when on; `text_off` say when off. |
+| `entities` | These first, and with your own names. Each: `entity`, `name`, `icon`; `confirm` has to be held (reboots, doors, anything you'd regret); `confirm_off` only ending it has to be held; `watts` shows this power reading while on; `start` started by this script instead; `text_on` say when on; `text_off` say when off; `data` what to give its script. |
 | `hide` | Leave out. Each: `entity`; [rules](#finding-entities-by-rule). |
 | `temperature` | Temperature from. |
 | `humidity` | Humidity from. |
@@ -382,6 +389,7 @@ type: custom:cr-weather
 entity: weather.home
 temperature: sensor.outside_temperature  # your own reading, instead of the service's
 days: 5
+sun: true  # sunrise, sunset and how long it's light
 heads_up:  # hard frost, heat, snow, heavy rain and strong wind when you don't say
   - { when: low, below: 10, text: "Check the coop heater", level: warning }
 ```
@@ -396,6 +404,7 @@ heads_up:  # hard frost, heat, snow, heavy rain and strong wind when you don't s
 | `humidity` | Your own humidity outside. |
 | `days` | Days ahead. Usually `5`. |
 | `hours` | The next hours too. Usually `true`. |
+| `sun` | Sunrise and sunset. |
 | `heads_up` | Point out. Empty: hard frost, heat, snow, heavy rain and strong wind. Each: `when`; `below` is at or below; `above` is at or above; `text` in your words (empty: ours); `level` colour: `advisory` (for your information (blue)), `warning` (warning (amber)), `alarm` (alarm (red)). |
 
 </details>
@@ -448,6 +457,7 @@ compare: true  # starts with the period before drawn behind it
 show: lines  # or bars: how much each day (a meter that counts up)
 days: 14  # for bars
 price: sensor.kwh_price  # for bars: what it costs, an entity or a number for each unit
+figure: min  # for bars: each day's lowest (what a house always uses), or mean, or max; also per entity
 entities:
   - { entity: sensor.co2, name: CO₂, high: 1000, high_warning: 1500 }  # its limits are drawn
   - sensor.bedroom_temperature
@@ -462,13 +472,14 @@ Readings with different units never share a scale: each unit gets its own chart,
 |---|---|
 | `title` | Title. |
 | `show` | Shows: `lines` (how it went (lines)), `bars` (how much each day (bars)). Usually `lines`. |
-| `entities` | Readings. Readings with different units get a chart each, over the same hours. Each: `entity`, `name`, `icon`; [limits](#limits). |
+| `entities` | Readings. Readings with different units get a chart each, over the same hours. Each: `entity`, `name`, `icon`; `figure` each bar is: `min` (the day's lowest), `mean` (the day's average), `max` (the day's highest); [limits](#limits). |
 | `include` | Also find by itself. Each: [rules](#finding-entities-by-rule). |
 | `hours` | Starts with: `6` (6 h), `24` (24 h), `168` (7 days), `720` (30 days). Usually `24`. |
 | `days` | Days of bars. Usually `14`. |
+| `figure` | Each bar is: nothing (what a meter counted that day, or the highest), `min` (the day's lowest), `mean` (the day's average), `max` (the day's highest). |
 | `price` | Price of a unit, for bars. |
 | `compare` | Start with the period before behind it. |
-| `shade` | Grey behind while this is on. |
+| `shade` | Grey behind while this is on. With: `entity`, `name`. |
 | `height` | Height of each chart. Usually `150`. |
 
 </details>
@@ -525,6 +536,7 @@ trim: " Node status"  # left out of their names
 columns:
   - { name: State }
   - { name: Last seen, find: _node_status, replace: _last_seen, show: since }
+  - { name: Last ran, attribute: last_triggered, show: since }  # an attribute's time
 ```
 
 A column shows the value, a bar, its share of the total, how long ago (since), a little graph (trend), how much it changed over `days` (change) or who changed it (who). Limits on a column colour the rows outside them.
@@ -711,7 +723,7 @@ It finds every battery in Home Assistant by itself. "I changed it" writes the da
 | `low` | Amber at or below. Usually `20`. |
 | `critical` | Red at or below. Usually `10`. |
 | `show` | How many always show. Usually `4`. |
-| `entities` | Also these. |
+| `entities` | Also these. Each: `entity`, `name`, `icon`. |
 | `include` | Look for (empty: every battery). Each: [rules](#finding-entities-by-rule). |
 | `exclude` | Leave out (empty: phones and watches). Each: `entity`; [rules](#finding-entities-by-rule). |
 
@@ -789,7 +801,7 @@ Each layer only works if the ones before it do. When the power is out, everythin
 |---|---|
 | `title` | Title. |
 | `alarms` | Alarm list. Usually `sensor.control_room_alarms`. |
-| `layers` | Layers, first things first. Each layer needs the ones before it. The first one in trouble is where to start. Each: `name`, `icon`; `alarms` its alarms are named; `facts` what to say about it; `page` page it opens. |
+| `layers` | Layers, first things first. Each layer needs the ones before it. The first one in trouble is where to start. Each: `name`, `icon`; `alarms` its alarms are named; `facts` what to say about it (each: `name`, `entity`; `state` that say (on, open, 0; empty: that report); `zero` say this when there are none; `exclude` but never count; [rules](#finding-entities-by-rule)); `page` page it opens. |
 
 </details>
 

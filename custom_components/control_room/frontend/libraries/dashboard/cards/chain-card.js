@@ -11,7 +11,7 @@
 // "Start with Power" and greys the rest as its doing. Tap a layer for what it says about itself.
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
-import { entity, form, icon, list, text, typed } from "../kit/form.js";
+import { entity, factList, form, icon, list, text, typed } from "../kit/form.js";
 import { listed, plural } from "../kit/format.js";
 import { applyQuiet, readAlarms } from "../models/alarms.js";
 import { chain } from "../models/chain.js";
@@ -42,7 +42,7 @@ export class ChainCard extends PackCard {
           { ...text("name", "Name"), required: true },
           icon("icon", "Icon"),
           typed("alarms", "Its alarms are named", [], { multiple: true }),
-          entity("facts", "What to say about it", { multiple: true }),
+          factList(),
           text("page", "Page it opens"),
         ]),
       ],

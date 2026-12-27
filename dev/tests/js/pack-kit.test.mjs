@@ -10,6 +10,7 @@ const { find, heldSince, isAway, listed, personOf, ruleFits, shortName, whoChang
 const { nearest, niceRange, niceTicks, pieces, timeTicks } = await import(`${K}chart.js`);
 const { blocks, inline, mentioned } = await import(`${K}words.js`);
 const { backAndForth, happened } = await import(`${K}happened.js`);
+const { entity, form, fromForm, list, one, text, toForm, typed, yes } = await import(`${K}form.js`);
 
 const MIN = 60000;
 const H = 60 * MIN;
@@ -56,6 +57,7 @@ test("numbers are as short as they can be said", () => {
   const hass = { ...us, formatEntityState: (s) => `${Number(s.state).toFixed(1)} µg/m³` };
   assert.equal(format.valueText(hass, { state: "3.2" }, 12), "12 µg/m³", "no needless decimal");
   assert.equal(format.valueText(hass, { state: "3.2" }, -4.25), "-4.3 µg/m³");
+  assert.equal(format.number(-0.0003, us, 1), "0", "never -0");
   assert.equal(format.money(4.785, us), "$4.79");
   assert.equal(format.money(170.52, us), "$171");
   assert.equal(format.plural(1, "run"), "1 run");
@@ -116,10 +118,40 @@ test("since when: a restart doesn't start the count again", () => {
   assert.equal(format.silentFor(0, 3 * H), "Not reporting for 3 h");
 });
 
+test("a time is said as Home Assistant says it, and so are both ends of a range", () => {
+  const hass = { ...us, formatEntityState: (s, value = s.state) => (s.attributes.device_class === "duration" ? `${Math.floor(value)}m ${Math.round((value % 1) * 60)}s` : `${value} °F`) };
+  const run = { state: "34.56", attributes: { device_class: "duration", unit_of_measurement: "min" } };
+  assert.equal(format.valueText(hass, run, 37.5), "37m 30s");
+  assert.equal(format.rangeText(hass, run, 25.4, 37.5), "25m 24s to 37m 30s");
+  assert.equal(format.rangeText(hass, { state: "66", attributes: {} }, 64.2, 69), "64.2 to 69 °F");
+});
+
+test("a card's form shows it as it works, and saves only what someone changed", () => {
+  const schema = form([
+    text("title", "Title"),
+    yes("folded", "Folded"),
+    list("entities", "Controls", [entity("entity", "Entity"), text("name", "Name"), one("on_when", "On when", [text("state", "State")])]),
+    entity("people", "People", { multiple: true }),
+    typed("match", "Pattern", [], { multiple: true }),
+  ]).schema;
+  const how = { schema, defaults: { folded: true, title: "Quick actions" } };
+  const config = { type: "custom:x", entities: ["light.a", { entity: "light.b", name: "B", watts: "sensor.b" }], people: "person.a", match: "a.*" };
+  const shown = toForm(config, how);
+  assert.deepEqual(shown.entities, [{ entity: "light.a" }, { entity: "light.b", name: "B", watts: "sensor.b" }], "a short entry is a row like any other, and nothing gets lost");
+  assert.deepEqual([shown.folded, shown.title, shown.people, shown.match], [true, "Quick actions", ["person.a"], ["a.*"]]);
+  assert.deepEqual(fromForm(shown, config, how), config, "looking changes nothing");
+  assert.deepEqual(fromForm({ ...shown, folded: false }, config, how), { ...config, folded: false });
+  assert.deepEqual(fromForm({ ...shown, title: "" }, config, how), { ...config, title: "" }, "no title on purpose");
+  const renamed = fromForm({ ...shown, entities: [{ entity: "light.a", name: "A", icon: "" }, shown.entities[1]] }, config, how);
+  assert.deepEqual(renamed.entities, [{ entity: "light.a", name: "A" }, config.entities[1]]);
+  assert.ok(!("people" in fromForm({ ...shown, people: [] }, config, how)), "an emptied field is gone");
+});
+
 test("axes have round numbers and clock times", () => {
   assert.deepEqual(niceTicks(0, 100), [0, 25, 50, 75, 100]);
   assert.deepEqual(niceTicks(62, 71), [62, 64, 66, 68, 70]);
   assert.deepEqual(niceRange([10, 100]), [0, 106], "nearly from zero: from zero");
+  assert.deepEqual(niceRange([0, 0, 0], { zero: true }), [0, 1.2], "nothing but zeros still has an axis");
   const [lo, hi] = niceRange([68, 68, 68]);
   assert.ok(lo < 68 && hi > 68 && hi - lo > 1, "a flat line isn't blown up");
   const noon = new Date(2026, 11, 26, 12, 0).getTime();
@@ -155,6 +187,10 @@ test("changes are told as things that happened", () => {
     [s("person.a"), "Work", "arrived at Work"],
     [s("binary_sensor.hall", "motion"), "on", "saw motion"],
     [s("light.a"), "unavailable", "stopped reporting"],
+    [s("media_player.a"), "playing", "started playing"],
+    [s("climate.a"), "heat", "set to heat"],
+    [{ ...s("event.bell", "doorbell"), attributes: { device_class: "doorbell", event_type: "single_press" } }, "x", "single press"],
+    [s("event.bell", "doorbell"), "2026-12-26T10:00:00Z", "rang"],
   ];
   for (const [state, value, words] of said) assert.equal(happened(us, state, value), words);
   assert.equal(happened(us, s("automation.a"), null, "triggered by time"), "ran");

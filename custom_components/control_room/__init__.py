@@ -14,7 +14,9 @@ What the Center changes in the dashboard goes through Home Assistant's own dashb
 
 from __future__ import annotations
 
+import json
 import logging
+from pathlib import Path
 from typing import Any
 
 from homeassistant.components import frontend, panel_custom
@@ -24,7 +26,6 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.loader import async_get_integration
 
 from . import services, websocket_api, websocket_home
 from .backups import Backups
@@ -64,9 +65,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+def _version_here() -> str:
+    """The version of the files on disk: an update of the cards alone is in use after a reload, without a restart."""
+    return str(json.loads((Path(__file__).parent / "manifest.json").read_text(encoding="utf-8"))["version"])
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ControlRoomConfigEntry) -> bool:
     """Serve the Center and the loader, scan the card libraries and start the maintenance engine."""
-    version = str((await async_get_integration(hass, DOMAIN)).version)
+    version = await hass.async_add_executor_job(_version_here)
     store = ControlRoomStore(hass)
     await store.async_load(entry)
     server = FrontendServer(hass)

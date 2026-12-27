@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.1 (2026-12-27)
+
+What came up while moving a real dashboard to the cards.
+
+- **Settings forms show the card as it works:** short entries are rows with their names, what's usual is switched on, and
+  a setting nobody touched is saved exactly as it was. Rules and facts have their own little forms.
+- **"Since when" survives a restart** everywhere: how long something has been on, open, away or silent comes from its
+  history, and it says "over 2 days" when that's all that's known.
+- **Safer hands:** a tap never switches a thermostat or water heater off. A room's off button leaves plugs it found by
+  itself alone, and says what's still on. `confirm_off` lets something start with a tap but end only with a hold.
+- Situation: people with their own names, "while its value is above", and `show_state` to say a value instead of how long.
+- Systems: a cell can be just a way to a page, with a `note`.
+- Controls: `data` gives a script its variables. A script, scene or device that doesn't exist says so.
+- Weather: `sun` shows sunrise, sunset and how long it's light. Trend: `figure` draws each day's lowest, average or highest.
+- Log: a restart isn't news any more; a long silence and its end are. Alarms: neither does a restart count as "came and
+  went", and quieting one line of a check no longer quiets its others.
+- Batteries found by your own rules include phones, if the rule says so.
+- Fixed: durations with two numbers in a range, long units cut off, an arrow on a value that stays 0, charts of nothing
+  but zeros, "Standby" and "0.0" counting as on, "1 lights on".
+- On the Board, a section without a heading goes by the title of its first card.
+- **No restart needed.** After updating, reload Control Room (Settings, Devices & services, Control Room, Reload) and
+  refresh the page.
+
 ## 0.3.0 (2026-12-27)
 
 - **27 cards made for the Control Room dashboard**, in one calm style: grey is normal, colour always means something.

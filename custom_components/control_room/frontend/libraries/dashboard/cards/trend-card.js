@@ -7,6 +7,7 @@
 //   show: lines                    or bars: how much each day (a meter that counts up)
 //   days: 14                       for bars
 //   price: sensor.kwh_price        for bars: what it costs, an entity or a number for each unit
+//   figure: min                    for bars: each day's lowest (what a house always uses), or mean, or max; also per entity
 //   entities:
 //     - { entity: sensor.co2, name: CO₂, high: 1000, high_warning: 1500 }       its limits are drawn
 //     - sensor.bedroom_temperature
@@ -18,7 +19,7 @@
 import { PackCard, css, html, nothing, svg } from "../kit/card.js";
 import { nearest, niceRange, niceTicks, pieces, timeTicks } from "../kit/chart.js";
 import { isAway, items, listed, nameOf } from "../kit/entities.js";
-import { choose, count, entity, form, include, limits, list, row, text, yes } from "../kit/form.js";
+import { choose, count, entity, form, include, limits, list, one, row, text, yes } from "../kit/form.js";
 import { DAY, HOUR, clock, date, dayStart, isNumeric, money, number, plainNumber, valueText, weekday } from "../kit/format.js";
 import { LIMIT_KEYS, normalRange } from "../kit/levels.js";
 import { month } from "../models/month.js";
@@ -35,6 +36,13 @@ const LEFT = 44;
 const TOP = 16;
 const BOTTOM = 20;
 const LIMIT_WORDS = { low_alarm: "Alarm", low_warning: "Warning", low: "Low", high: "High", high_warning: "Warning", high_alarm: "Alarm" };
+
+const FIGURES = [
+  ["", "What a meter counted that day, or the highest"],
+  ["min", "The day's lowest"],
+  ["mean", "The day's average"],
+  ["max", "The day's highest"],
+];
 
 export class TrendCard extends PackCard {
   static properties = { ...PackCard.properties, _hours: { state: true }, _at: { state: true }, _against: { state: true }, _width: { state: true } };
@@ -53,13 +61,14 @@ export class TrendCard extends PackCard {
           ["lines", "How it went (lines)"],
           ["bars", "How much each day (bars)"],
         ]),
-        list("entities", "Readings", row(...limits)),
+        list("entities", "Readings", row(...limits, choose("figure", "Each bar is", FIGURES.slice(1)))),
         include(),
         choose("hours", "Starts with", RANGES.map(([h, label]) => [h, label])),
         count("days", "Days of bars", { min: 3, max: 60 }),
+        choose("figure", "Each bar is", FIGURES),
         entity("price", "Price of a unit, for bars", { domain: ["sensor", "input_number", "number"] }),
         yes("compare", "Start with the period before behind it"),
-        entity("shade", "Grey behind while this is on", { domain: ["binary_sensor", "switch", "input_boolean", "light", "fan"] }),
+        one("shade", "Grey behind while this is on", [{ ...entity("entity", "Entity", { domain: ["binary_sensor", "switch", "input_boolean", "light", "fan"] }), required: true }, text("name", "Name")]),
         count("height", "Height of each chart", { min: 80, max: 400, unit: "px" }),
       ],
       { entities: "Readings with different units get a chart each, over the same hours." },
@@ -228,7 +237,7 @@ export class TrendCard extends PackCard {
         const low = points.length ? Math.min(...points.map(([, v, lo = v]) => lo)) : null;
         const high = points.length ? Math.max(...points.map(([, v, , hi = v]) => hi)) : null;
         const mean = points.length ? points.reduce((sum, [, v]) => sum + v, 0) / points.length : null;
-        const cell = (v) => (v === null ? "—" : plainNumber(this.hass, v));
+        const cell = (v) => (v === null ? "—" : state?.attributes?.device_class === "duration" ? valueText(this.hass, state, v) : plainNumber(this.hass, v));
         return html`<button class="who" .press=${{ tap: () => this.details(item.entity) }}>${many ? html`<span class="line-key s${slot}"></span>` : nothing}<span>${name}</span></button
           ><b>${live === null ? "—" : valueText(this.hass, state, live)}</b><span>${cell(low)}</span><span>${cell(high)}</span><span class="avg">${cell(mean)}</span>`;
       })}
@@ -278,9 +287,10 @@ export class TrendCard extends PackCard {
     const height = Number(this.config.height) || 150;
     return this._items.map((item) => {
       const state = this.state(item.entity);
-      const all = (this._daily?.[item.entity] ?? []).map((r) => ({ t: r.t, v: r.change ?? r.max ?? r.state })).filter((r) => Number.isFinite(r.v) && r.v >= 0);
+      const figure = item.figure || this.config.figure;
+      const all = (this._daily?.[item.entity] ?? []).map((r) => ({ t: r.t, v: figure ? r[figure] : (r.change ?? r.max ?? r.state) })).filter((r) => Number.isFinite(r.v) && r.v >= 0);
       const rows = all.filter((r) => r.t > dayStart(Date.now()) - days * DAY + HOUR);
-      const metered = (this._daily?.[item.entity] ?? []).some((r) => r.change !== undefined && r.change !== null);
+      const metered = !figure && (this._daily?.[item.entity] ?? []).some((r) => r.change !== undefined && r.change !== null);
       const name = nameOf(this.hass, item.entity, item.name);
       if (!rows.length) return html`<div class="note">${this._daily ? `Home Assistant has kept no daily figures for ${name} yet.` : "Loading…"}</div>`;
       const today = rows[rows.length - 1];
@@ -313,8 +323,8 @@ export class TrendCard extends PackCard {
         </div>
         <div class="note facts">
           ${isToday ? html`<span>Today so far <b>${valueText(this.hass, state, today.v)}</b></span>` : nothing}
-          <span>Average <b>${valueText(this.hass, state, mean)}</b> a day (dashed)</span>
-          <span>Most <b>${valueText(this.hass, state, most.v)}</b> on ${date(most.t, this.hass)}</span>
+          <span>Average <b>${valueText(this.hass, state, mean)}</b>${metered ? " a day" : ""} (dashed)</span>
+          <span>${metered ? "Most" : "Highest"} <b>${valueText(this.hass, state, most.v)}</b> on ${date(most.t, this.hass)}</span>
           ${metered ? this._month(state, month(all)) : nothing}
         </div>`;
     });

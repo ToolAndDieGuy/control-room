@@ -12,12 +12,12 @@ const { drain, leftText } = await import(`${M}batteries.js`);
 const { job, urgency } = await import(`${M}upkeep.js`);
 const { nextOf, upcoming } = await import(`${M}next.js`);
 const { cameBack, lastHeard, pulse, survey } = await import(`${M}health.js`);
-const { byDay, entries } = await import(`${M}log.js`);
+const { byDay, entries, realChanges } = await import(`${M}log.js`);
 const { month } = await import(`${M}month.js`);
 const { cellEntity, cellNumber, columnSums, sortRows } = await import(`${M}table.js`);
 const { step, updateOf } = await import(`${M}updates.js`);
 const { cameOn, visit } = await import(`${M}visit.js`);
-const { headsUp, usualRules, weekRange } = await import(`${M}weather.js`);
+const { daylight, headsUp, usualRules, weekRange } = await import(`${M}weather.js`);
 const { functionsOf, standing } = await import(`${M}functions.js`);
 const { room } = await import(`${M}room.js`);
 
@@ -41,6 +41,7 @@ test("facts: a state, or how many fit", () => {
   const say = (list) => facts(hass, list).map((f) => f.text);
   assert.deepEqual(say(["sensor.v", { domain: "light", state: "on", name: "lights on" }]), ["248 V", "2 lights on"]);
   assert.deepEqual(say([{ label: "reminders", state: "0", name: "due", zero: "nothing due" }]), ["1 due"]);
+  assert.deepEqual(say([{ domain: "light", state: "off", name: "lights off" }]), ["1 light off"]);
   assert.deepEqual(say([{ label: "reminders", state: "5", name: "due", zero: "nothing due" }, { domain: "lock", state: "unlocked", name: "unlocked" }, "sensor.nope"]), ["nothing due"]);
 });
 
@@ -54,6 +55,7 @@ test("where a number is heading, only when it really is", () => {
   const noise = rise.map(([t], i) => [t, 900 + (i % 2) * 60]);
   assert.equal(outlook(noise, 930, { high: 1000 }, { now: NOON }).reaches, null);
   assert.equal(outlook([], 5, {}, { now: NOON }).direction, "steady");
+  assert.equal(outlook(rise.map(([t]) => [t, 0]), 0, { high: 5 }, { now: NOON }).direction, "steady", "nothing stays nothing");
   assert.ok(line([[0, 1], [H, 2]]) === null, "two points say nothing");
 });
 
@@ -168,6 +170,18 @@ test("log: a flickering sensor is one line, a door's visits stay apart", () => {
   assert.equal(byDay(all, () => 0).length, 1);
 });
 
+test("log: a restart isn't news, a long silence is", () => {
+  const e = (minutes, state) => ({ t: NOON - minutes * MIN, entity: "door", state, name: "Door" });
+  const was = (minutes, s) => ({ t: NOON - minutes * MIN, s });
+  const past = { door: [was(1440, "off"), was(300, "unavailable"), was(299, "off"), was(200, "on"), was(190, "off"), was(100, "unavailable"), was(60, "off")] };
+  const events = [e(60, "off"), e(100, "unavailable"), e(190, "off"), e(200, "on"), e(299, "off"), e(300, "unavailable")];
+  assert.deepEqual(realChanges(events, past).map((x) => [Math.round((NOON - x.t) / MIN), x.state, x.back ?? false]), [[60, "off", true], [100, "unavailable", false], [190, "off", false], [200, "on", false]]);
+  assert.equal(realChanges(events, {}).length, 6, "without its history, everything is told");
+  assert.equal(realChanges([{ t: NOON, entity: "automation.a", state: null }], { "automation.a": past.door }).length, 1);
+  assert.deepEqual(realChanges([e(1, "opening"), e(20, "closed"), e(21, "closing")]).map((x) => x.state), ["opening", "closed"], "on its way is only news while it is");
+  assert.equal(realChanges([e(5, "unavailable")], { door: [was(1440, "off"), was(5, "unavailable")] }).length, 1, "it's gone right now");
+});
+
 test("a month: so far, its pace, and the one before", () => {
   const day = (m, d, v) => ({ t: new Date(2026, m, d).getTime(), v });
   const november = Array.from({ length: 30 }, (_, i) => day(10, i + 1, 10));
@@ -218,6 +232,15 @@ test("weather: what's worth knowing in time, once, with how long it lasts", () =
   assert.deepEqual(headsUp([day(0, null, 50)], usualRules()), [], "no low in the forecast is no frost");
   assert.deepEqual(weekRange(days), [4, 40]);
   assert.equal(usualRules({ temperature: "°C" })[0].below, -12);
+});
+
+test("weather: today's daylight, whether the sun is up or not", () => {
+  const sun = (next_rising, next_setting) => ({ attributes: { next_rising, next_setting } });
+  assert.deepEqual(daylight(sun("2026-12-26T13:10:00Z", "2026-12-26T22:15:00Z")).lasts, 9 * H + 5 * MIN, "before sunrise");
+  const up = daylight(sun("2026-12-27T13:10:30Z", "2026-12-26T22:15:00Z"));
+  assert.deepEqual([new Date(up.rise).toISOString(), up.lasts], ["2026-12-26T13:10:30.000Z", 9 * H + 4.5 * MIN], "by day, its rise was this morning");
+  assert.equal(daylight(sun("2027-02-01T10:00:00Z", "2026-12-26T22:15:00Z")), null, "weeks of night");
+  assert.equal(daylight(undefined), null);
 });
 
 test("functions are found by their devices and say how they stand", () => {

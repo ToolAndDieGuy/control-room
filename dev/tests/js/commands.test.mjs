@@ -33,6 +33,8 @@ test("each kind of entity gets its own action", () => {
   assert.deepEqual(commandFor(at("climate.a", "heat"), "set", { mode: "cool" }).data, { hvac_mode: "cool" });
   assert.deepEqual(commandFor(at("input_datetime.a"), "set", { time: "13:00:00" }).data, { time: "13:00:00" });
   assert.deepEqual(commandFor(at("fan.a"), "set", 40).data, { percentage: 40 });
+  assert.deepEqual(commandFor(at("script.a"), "run", { minutes: 5 }).data, { variables: { minutes: 5 } });
+  assert.deepEqual(commandFor(at("script.a"), "run").data, {}, "nothing to give it");
 });
 
 test("it happened only when Home Assistant says so", () => {
@@ -51,10 +53,11 @@ test("it happened only when Home Assistant says so", () => {
 });
 
 test("the pack's own idea of “on” is the services' idea", () => {
-  const states = ["on", "off", "open", "closed", "opening", "locked", "unlocked", "jammed", "playing", "paused", "idle", "standby", "cleaning", "docked", "heat", "cool", "home", "not_home", "active", "unavailable", "unknown", "0", ""];
-  for (const domain of ["light", "cover", "lock", "media_player", "climate", "vacuum", "timer", "person", "binary_sensor", "input_select", "valve", "lawn_mower"]) {
+  const states = ["on", "off", "open", "closed", "opening", "locked", "unlocked", "jammed", "playing", "paused", "idle", "standby", "cleaning", "docked", "heat", "cool", "home", "not_home", "active", "unavailable", "unknown", "0", "0.0", "-0.00", "0.4", "Standby", "Off", ""];
+  for (const domain of ["light", "cover", "lock", "media_player", "climate", "vacuum", "timer", "person", "binary_sensor", "sensor", "input_select", "valve", "lawn_mower"]) {
     for (const state of states) assert.equal(pack.isOn(at(`${domain}.a`, state)), isOn(at(`${domain}.a`, state)), `${domain} ${state}`);
   }
+  assert.deepEqual(["0.0", "Standby", "OFF", "0.4", "Level 1"].map((state) => isOn(at("sensor.a", state))), [false, false, false, true, true]);
   for (const id of ["button.a", "script.a", "lock.a", "cover.a", "counter.a", "light.a"]) assert.ok(commandFor(at(id), usualTo(id)), `the usual thing for ${id} exists`);
 });
 

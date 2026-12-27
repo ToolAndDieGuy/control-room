@@ -39,7 +39,8 @@ export function isOn(state) {
   if (domain === "vacuum" || domain === "lawn_mower") return ["cleaning", "returning", "mowing", "on"].includes(now);
   if (domain === "timer") return now === "active";
   if (domain === "person" || domain === "device_tracker") return now === "home";
-  return !OFF_STATES.has(now);
+  // "Standby" is as off as "standby", and so is a reading of 0.0
+  return !OFF_STATES.has(String(now).toLowerCase()) && !(String(now).trim() !== "" && Number(now) === 0);
 }
 
 const cmd = (action, doing, expect, extra = {}) => ({
@@ -108,7 +109,7 @@ export function commandFor(state, to, value) {
       return cmd(`${domain}.press`, "Sending", { changed: true }, { timeoutMs: 5000 });
     case "run":
       if (domain === "scene") return cmd("scene.turn_on", "Setting", { changed: true }, { timeoutMs: 5000 });
-      if (domain === "script") return cmd("script.turn_on", "Starting", { ran: true }, { timeoutMs: 5000 });
+      if (domain === "script") return cmd("script.turn_on", "Starting", { ran: true }, { timeoutMs: 5000, ...(value && typeof value === "object" ? { data: { variables: value } } : {}) });
       if (domain === "automation") return cmd("automation.trigger", "Running", { ran: true }, { timeoutMs: 5000 });
       if (domain === "button" || domain === "input_button") return commandFor(state, "press");
       return null;

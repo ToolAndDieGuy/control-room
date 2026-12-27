@@ -12,7 +12,7 @@
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { deviceOf, domainOf, isAway, listed, nameOf } from "../kit/entities.js";
-import { count, entity, exclude, form, include, text } from "../kit/form.js";
+import { count, exclude, form, include, list, row, text } from "../kit/form.js";
 import { ago, date, isOffline, silentFor, span } from "../kit/format.js";
 import { byDate, drain, leftText } from "../models/batteries.js";
 
@@ -35,7 +35,7 @@ export class BatteriesCard extends PackCard {
         count("low", "Amber at or below", { max: 100, unit: "%" }),
         count("critical", "Red at or below", { max: 100, unit: "%" }),
         count("show", "How many always show", { max: 50 }),
-        entity("entities", "Also these", { multiple: true }),
+        list("entities", "Also these", row()),
         include("Look for (empty: every battery)"),
         exclude("Leave out (empty: phones and watches)"),
       ],
@@ -43,7 +43,8 @@ export class BatteriesCard extends PackCard {
   }
 
   get _items() {
-    const config = { ...this.config, include: this.config.include?.length ? this.config.include : USUAL, exclude: this.config.exclude?.length ? this.config.exclude : PHONES };
+    const asked = Boolean(this.config.include?.length); // asked for by rule: phones too, if the rule says so
+    const config = { ...this.config, include: asked ? this.config.include : USUAL, exclude: this.config.exclude?.length ? this.config.exclude : asked ? [] : PHONES };
     const found = listed(this.hass, config).filter((item) => !isAway(this.hass, item.entity));
     // a device with a percentage and a "battery low" light needs only the percentage
     const measured = new Set(found.filter((item) => domainOf(item.entity) === "sensor").map((item) => this.hass.entities?.[item.entity]?.device_id).filter(Boolean));

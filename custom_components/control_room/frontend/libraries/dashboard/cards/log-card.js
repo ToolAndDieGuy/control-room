@@ -13,9 +13,9 @@
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { domainOf, isAway, listed, nameOf, personOf } from "../kit/entities.js";
 import { count, exclude, form, include, list, row, text, yes } from "../kit/form.js";
-import { clock, dayStart, daysAway, date, isOffline, plural, sentence, weekday } from "../kit/format.js";
+import { clock, dayStart, daysAway, date, isOffline, plural, sentence, stateText, weekday } from "../kit/format.js";
 import { backAndForth, happened } from "../kit/happened.js";
-import { byDay, entries } from "../models/log.js";
+import { byDay, entries, realChanges } from "../models/log.js";
 
 const KINDS = { lock: "Locks", cover: "Doors", binary_sensor: "Sensors", light: "Lights", switch: "Switches", fan: "Switches", input_boolean: "Switches", automation: "Automations", script: "Automations", person: "People", device_tracker: "People", climate: "Climate" };
 const DOORS = new Set(["door", "garage_door", "window", "opening", "garage"]);
@@ -52,7 +52,10 @@ export class LogCard extends PackCard {
 
   load() {
     const ids = this._items.map((item) => item.entity);
-    if (ids.length) this.pull("_events", "history.events", { entities: ids, hours: Number(this.config.hours) || 24 });
+    const hours = Number(this.config.hours) || 24;
+    if (!ids.length) return;
+    this.pull("_events", "history.events", { entities: ids, hours });
+    this.pull("_before", "history.states", { entities: ids, hours });
   }
 
   // something it follows just changed: ask again shortly, instead of at the next minute
@@ -106,7 +109,7 @@ export class LogCard extends PackCard {
       level: "normal",
       offline: entry.state === "unavailable",
       name,
-      text: many ? html`${backAndForth(this.hass, state)} <b class="often">${Math.ceil(entry.n / 2)} times</b>` : html`${happened(this.hass, state, entry.state, entry.message)}${who ? html` <span class="by">by ${who}</span>` : nothing}`,
+      text: many ? html`${backAndForth(this.hass, state)} <b class="often">${Math.ceil(entry.n / 2)} times</b>` : html`${entry.back ? `reports again, ${stateText(this.hass, { ...state, state: entry.state }).toLowerCase()}` : happened(this.hass, state, entry.state, entry.message)}${who ? html` <span class="by">by ${who}</span>` : nothing}`,
       end: html`<span class="since">${many ? `${clock(entry.first, this.hass)} – ` : ""}${clock(entry.t, this.hass)}</span>`,
       press: { tap: () => this.details(entry.entity) },
       title: "Tap for its history",
@@ -120,7 +123,8 @@ export class LogCard extends PackCard {
     const hours = Number(this.config.hours) || 24;
     // a card of notes alone shows them all; next to events, only those of the same hours
     const since = items.length ? Date.now() - hours * 3600000 : 0;
-    const all = entries(items.length ? (this._events ?? []) : [], this.config.notes ? this.home.journal : [], { since }).filter((entry) => entry.kind !== "event" || !isOffline(this.hass.states[entry.entity]) || entry.state !== null);
+    const ready = this._events && (this._before || this._beforeError);
+    const all = entries(items.length && ready ? realChanges(this._events, this._before) : [], this.config.notes ? this.home.journal : [], { since }).filter((entry) => entry.kind !== "event" || !isOffline(this.hass.states[entry.entity]) || entry.state !== null);
     const kinds = [...new Set(all.map((entry) => this._kind(entry)))].sort((a, b) => (b === "Notes") - (a === "Notes") || a.localeCompare(b));
     const only = kinds.includes(this._only) ? this._only : null;
     const wanted = only ? all.filter((entry) => this._kind(entry) === only) : all;
@@ -136,7 +140,7 @@ export class LogCard extends PackCard {
               ([day, mine]) => html`<div class="day">${daysAway(day) === 0 ? "Today" : daysAway(day) === -1 ? "Yesterday" : `${weekday(day, this.hass, "long")}, ${date(day, this.hass)}`}</div>
                 <div class="rows">${mine.map((entry) => (entry.kind === "event" ? this._event(entry, names) : this._note(entry)))}</div>`,
             )
-          : html`<div class="note">${items.length && !this._events ? "Loading…" : sentence(items.length ? `nothing in the last ${plural(hours, "hour")}` : "no notes yet")}</div>`
+          : html`<div class="note">${items.length && !ready ? "Loading…" : sentence(items.length ? `nothing in the last ${plural(hours, "hour")}` : "no notes yet")}</div>`
       }
       ${shown.length < wanted.length || this._all ? html`<button class="more" .press=${{ tap: () => (this._all = !this._all) }}>${this._all ? "Show fewer" : `${wanted.length - shown.length} earlier`}</button>` : nothing}
     </ha-card>`;

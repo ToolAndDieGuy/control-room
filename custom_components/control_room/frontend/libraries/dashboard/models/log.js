@@ -1,8 +1,41 @@
 // One readable log from two sources: what entities did (Home Assistant's logbook) and what people wrote (the operator
 // log). An entity that keeps flipping is one line with a count. Pure.
 
+const SHORT = 10 * 60000; // a silence shorter than this isn't news
 const BURST_GAP = 30 * 60000; // changes this close together belong to one burst
 const BURST = 6; // from this many on (three times on and off), a burst is one line
+
+const silent = (s) => s === "unavailable" || s === "unknown";
+const UNDERWAY = new Set(["opening", "closing", "locking", "unlocking"]); // it says so again when it's done
+
+/**
+ * Leaves out what only looks like a change: after a restart (or a short silence) a door that was closed is "closed"
+ * again. A long silence stays, and so does its end (`back`). past: {entity: [{t, s}]}, oldest first.
+ */
+export function realChanges(events, past = {}) {
+  const newer = new Set(); // entities that did something after the one being looked at
+  return events.flatMap((event) => {
+    const done = newer.has(event.entity);
+    newer.add(event.entity);
+    if (UNDERWAY.has(event.state) && done) return [];
+    const rows = past[event.entity];
+    if (!rows?.length || event.state === null || event.state === undefined) return [event];
+    // the history has this very change too: what counts is what was before it
+    const earlier = rows.filter((row) => row.t < event.t - 500);
+    if (silent(event.state)) {
+      const heard = rows.find((row) => row.t > event.t + 500 && !silent(row.s));
+      return heard && heard.t - event.t < SHORT ? [] : [event];
+    }
+    let i = earlier.length - 1;
+    let gone = null;
+    while (i >= 0 && silent(earlier[i].s)) {
+      gone = earlier[i].t;
+      i -= 1;
+    }
+    if (i < 0 || earlier[i].s !== event.state) return [event];
+    return gone !== null && event.t - gone >= SHORT ? [{ ...event, back: true }] : [];
+  });
+}
 
 /**
  * events: [{t, entity, name, message, state, who, by}] newest first; journal: [{id, at, text, kind, by, about, user_id}]

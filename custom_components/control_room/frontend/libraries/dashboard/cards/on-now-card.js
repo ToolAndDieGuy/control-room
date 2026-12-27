@@ -10,8 +10,8 @@
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { allOff, control, controlStyles, isLongOn, itemOn } from "../kit/controls.js";
 import { areaOf, domainOf, listed, nameOf, shortName, whoChanged } from "../kit/entities.js";
-import { count, entity, exclude, form, include, text, yes } from "../kit/form.js";
-import { clock, daysAway, plural, span, when } from "../kit/format.js";
+import { count, exclude, form, include, list, row, text, yes } from "../kit/form.js";
+import { clock, daysAway, plural, when } from "../kit/format.js";
 
 const USUAL = [{ domain: ["light", "fan"] }, { domain: "media_player" }];
 
@@ -27,7 +27,7 @@ export class OnNowCard extends PackCard {
     return form(
       [
         text("title", "Title"),
-        entity("entities", "Also watch these", { multiple: true }),
+        list("entities", "Also watch these", row()),
         include("Look for (empty: lights, fans, TVs and speakers)"),
         exclude(),
         count("long_after", "Call it long after", { max: 72, unit: "h" }),
@@ -52,7 +52,8 @@ export class OnNowCard extends PackCard {
     const at = this.since(state);
     const lasting = isLongOn(at, this.config.long_after);
     const who = whoChanged(this.hass, state);
-    const since = lasting ? `since ${daysAway(at) === 0 ? clock(at, this.hass) : when(at, this.hass)}` : span(Date.now() - at);
+    const long = this.forHow(state);
+    const since = lasting && !long.startsWith("over") ? `since ${daysAway(at) === 0 ? clock(at, this.hass) : when(at, this.hass)}` : long;
     return control(this, item, {
       as: "line",
       name: item.name || shortName(nameOf(this.hass, item.entity), place),

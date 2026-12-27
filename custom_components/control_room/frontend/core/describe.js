@@ -143,11 +143,14 @@ export function cardName(card, nameOf = humanizeId) {
 
 export const viewTitle = (view, index) => String(view?.title || view?.path || `View ${index + 1}`);
 
-/** A section's name: its own title, or its heading card's. */
+/** A section's name: its own title, its heading card's, or that of the first card in it that has one. */
 export function sectionTitle(section, index) {
   if (typeof section?.title === "string" && section.title.trim()) return clip(section.title, 50);
-  const heading = (Array.isArray(section?.cards) ? section.cards : []).find((c) => c?.type === "heading" && c.heading);
-  return heading ? clip(heading.heading, 50) : `Section ${index + 1}`;
+  const cards = Array.isArray(section?.cards) ? section.cards : [];
+  const said = (card) => (card?.type === "heading" ? card.heading : null);
+  const own = (card) => (typeof card?.type === "string" && card.type.startsWith("custom:cr-") ? card.title : null);
+  const name = [said(cards[0]), own(cards[0]), ...cards.map(said), ...cards.map(own)].find((text) => typeof text === "string" && text.trim());
+  return name ? clip(name, 50) : `Section ${index + 1}`;
 }
 
 /** The card a path is in, counting from the top of its section (or the badge). */

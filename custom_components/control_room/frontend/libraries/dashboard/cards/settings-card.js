@@ -233,7 +233,7 @@ export class SettingsCard extends PackCard {
     const state = this.state(id);
     const name = nameOf(this.hass, id, item.name);
     if (!state || isOffline(state)) {
-      if (state?.state !== "unknown" || !NUMBERS.has(domainOf(id))) return this.row({ icon: item.icon || null, name, text: state ? "Not reporting" : "Doesn't exist", offline: true, press: { tap: () => this.details(id) } });
+      if (state?.state !== "unknown" || !NUMBERS.has(domainOf(id))) return this.row({ icon: item.icon || null, name, text: this.silence(state), offline: true, press: { tap: () => this.details(id) } });
     }
     const now = this._now(id);
     const drafted = this._drafts.has(id);

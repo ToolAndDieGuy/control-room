@@ -52,6 +52,16 @@ export function headsUp(days, rules) {
     .sort((a, b) => Date.parse(a.day.datetime) - Date.parse(b.day.datetime));
 }
 
+/** Today's sunrise and sunset, and how long it's light, from Home Assistant's sun: {rise, set, lasts} (ms) or null. */
+export function daylight(sun) {
+  let rise = Date.parse(sun?.attributes?.next_rising ?? "");
+  const set = Date.parse(sun?.attributes?.next_setting ?? "");
+  if (!Number.isFinite(rise) || !Number.isFinite(set)) return null;
+  if (rise > set) rise -= 86400000; // it's up: today's sunrise was a day before the next one, give or take a minute
+  const lasts = set - rise;
+  return lasts > 0 && lasts < 86400000 ? { rise, set, lasts } : null; // far up north there are days without
+}
+
 /** The lowest and highest of all the days: their bars share it. */
 export function weekRange(days) {
   const all = days.flatMap((day) => [day.templow, day.temperature]).filter(Number.isFinite);

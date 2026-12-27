@@ -30,10 +30,13 @@ export function facts(hass, list = [], read = (id) => hass.states[id]) {
         return wanted ? wanted.includes(state?.state) : !isOffline(state);
       }).length;
       if (!n) return fact.zero ? { entity: null, text: fact.zero } : null;
-      return { entity: null, text: `${n} ${fact.name ?? "on"}` };
+      return { entity: null, text: `${n} ${n === 1 ? single(fact.name ?? "on") : (fact.name ?? "on")}` };
     })
     .filter(Boolean);
 }
+
+/** "1 light on", though it's written for many ("lights on"). */
+const single = (words) => words.replace(/^(light|lamp|door|window|lock|fan|plug|update|device|phone|sensor|alarm|function|room|job|chore|item|person|switch|battery)(s|es)\b/i, "$1").replace(/^batteries\b/, "battery").replace(/^people\b/, "person");
 
 /** "Ready" after a name reads "ready"; "248 V" and "OK" stay as they are. */
 const lower = (text) => (/^[A-Z][a-z]/.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text);

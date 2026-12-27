@@ -2,18 +2,20 @@
 //
 //   tap    switches it, and says what's happening until it has: "Turning off…", then "Didn't respond · tap to retry"
 //   hold   its options: off after a while, brightness, who switched it, its details
-// One with `confirm` never works from a tap: the tap opens its options, with a button to hold.
+// One with `confirm` never works from a tap: the tap opens its options, with a button to hold. With `confirm_off` that
+// goes for ending it only. A thermostat is never switched by a tap either: heating isn't a lamp.
 //
-// item: { entity, name, icon, confirm, watts, start, on_when: {attribute, contains}, text_on, text_off }
+// item: { entity, name, icon, confirm, confirm_off, watts, start, data, on_when: {attribute, contains}, text_on, text_off }
 
 import { css, html, nothing } from "./card.js";
 import { domainOf, nameOf, whoChanged } from "./entities.js";
-import { HOUR, MINUTE, ago, clock, daysAway, isOffline, listed, sentence, silentFor, stateText, when } from "./format.js";
+import { HOUR, MINUTE, ago, clock, daysAway, isOffline, listed, sentence, stateText, when } from "./format.js";
 import { happened } from "./happened.js";
 import { isOn, isWorking } from "./on.js";
 
 const RUNS = new Set(["script", "scene", "button", "input_button"]);
 const ENDS = new Set(["light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "siren", "cover", "lock", "valve", "automation"]);
+const CAREFUL = new Set(["climate", "water_heater"]);
 const TIMERS = [15, 30, 60, 120];
 
 /** Is it on, by the item's own rule when it has one ("on while it plays the thunderstorm")? */
@@ -25,6 +27,8 @@ export function itemOn(state, item = {}) {
 
 export const endOf = (entity) => ({ cover: "close", valve: "close", lock: "lock", media_player: "off" })[domainOf(entity)] ?? "off";
 export const runs = (entity) => RUNS.has(domainOf(entity));
+/** Does it take a hold to do what a tap would? */
+const guarded = (item, on) => Boolean(item.confirm || (item.confirm_off && on) || CAREFUL.has(domainOf(item.entity)));
 
 /** The timed action waiting for an entity, if any. */
 export const timerFor = (card, entity) => card.home.later.find((item) => item.target?.entity_id?.includes(entity));
@@ -64,9 +68,9 @@ const endWord = (entity) => ({ close: "closes", lock: "locks" })[endOf(entity)] 
 
 /** Switch it (or start and stop it, for one with its own `start`). */
 export function use(card, item, state, on) {
-  if (item.start && !on) return card.send(item.start, "run", { key: item.entity, doing: "Starting…" });
+  if (item.start && !on) return card.send(item.start, "run", { key: item.entity, doing: "Starting…", value: item.data });
   if (item.start && on) return card.send(item.entity, "stop");
-  if (runs(item.entity)) return card.send(item.entity, "run");
+  if (runs(item.entity)) return card.send(item.entity, "run", { value: item.data });
   const to = domainOf(item.entity) === "lock" || domainOf(item.entity) === "cover" ? "toggle" : on ? "off" : "on";
   return card.send(item.entity, to, { doing: DOING(item.entity, on) });
 }
@@ -107,8 +111,8 @@ export function controlOptions(card, item, state, on) {
   const who = whoChanged(card.hass, state);
   const at = card.since(state);
   const close = () => (card._open = undefined);
-  const confirm = item.confirm;
-  const verb = runs(item.entity) || (item.start && !on) ? "Run it" : VERB(item.entity, on);
+  const confirm = guarded(item, on);
+  const verb = runs(item.entity) ? "Run it" : item.start ? (on ? "Stop it" : "Start it") : VERB(item.entity, on);
   const later = (minutes) => {
     close();
     const to = endOf(item.entity);
@@ -136,26 +140,27 @@ export function control(card, item, { as = "cell", name, end = nothing } = {}) {
   const state = card.state(item.entity);
   const shown = name ?? nameOf(card.hass, item.entity, item.name);
   const work = card.work(item.entity);
-  const offline = isOffline(state) && !runs(item.entity);
+  const offline = !state || (isOffline(state) && !runs(item.entity)); // a script that was never run is "unknown", and fine
   const on = !offline && !runs(item.entity) && itemOn(state, item);
+  const held = guarded(item, on);
   const open = card._open === item.entity;
-  const text = work ? (work.retry ? html`${work.text} · tap to retry` : work.text) : offline ? (state ? silentFor(card.since(state)) : "Doesn't exist") : controlText(card, state, item, on);
+  const text = work ? (work.retry ? html`${work.text} · tap to retry` : work.text) : offline ? card.silence(state) : controlText(card, state, item, on);
   const press = offline
-    ? { tap: () => card.details(item.entity) }
+    ? { tap: () => state && card.details(item.entity) }
     : {
-        tap: () => (work?.retry ? work.retry() : item.confirm ? card.toggleOpen(item.entity) : use(card, item, state, on)),
+        tap: () => (work?.retry ? work.retry() : held ? card.toggleOpen(item.entity) : use(card, item, state, on)),
         hold: () => card.toggleOpen(item.entity),
       };
   const level = work?.level === "warning" ? "warning" : state?.state === "jammed" ? "alarm" : "normal";
   const drawer = open && state ? html`<div class="drawer">${controlOptions(card, item, state, on)}</div>` : nothing;
-  const title = item.confirm ? "Tap for its button" : "Tap to switch, hold for more";
+  const title = held ? "Tap for its button" : "Tap to switch, hold for more";
   if (as === "line") {
     return card.row({ icon: item.icon, state, level, on: on || (runs(item.entity) && state?.state === "on"), offline, busy: work?.level === "busy", name: shown, text, end, press, title, drawer: open && state ? controlOptions(card, item, state, on) : nothing });
   }
   const running = domainOf(item.entity) === "script" ? state?.state === "on" : on && isWorking(state);
   return html`<div class="cell ${level} ${running && level === "normal" ? "on" : ""} ${offline ? "offline" : ""}">
       <button class="hit" title=${title} aria-pressed=${runs(item.entity) ? nothing : on ? "true" : "false"} .press=${press}>
-        ${card.icon(item.icon, { state, busy: work?.level === "busy" })}<span class="text stack"><b>${shown}</b><span class="msg">${text}</span></span>${item.confirm ? html`<ha-icon class="guard" .icon=${"mdi:shield-lock-outline"} title="Has to be held"></ha-icon>` : nothing}
+        ${card.icon(item.icon, { state, busy: work?.level === "busy" })}<span class="text stack"><b>${shown}</b><span class="msg">${text}</span></span>${held && !offline && (item.confirm || item.confirm_off) ? html`<ha-icon class="guard" .icon=${"mdi:shield-lock-outline"} title="Has to be held"></ha-icon>` : nothing}
       </button>
     </div>
     ${drawer}`;

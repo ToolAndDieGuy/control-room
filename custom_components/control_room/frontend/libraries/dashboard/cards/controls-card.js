@@ -7,26 +7,30 @@
 //   entities:
 //     - light.kitchen
 //     - { entity: script.reboot_tv, confirm: true }                        only works held down
+//     - { entity: script.pause_ads, data: { minutes: 5 } }                 what its script is given
 //     - { entity: switch.heater, watts: sensor.heater_power }              shows what it draws while on
 //     - entity: media_player.bedroom                                       a start and stop of its own:
 //       name: Sleep sounds
 //       start: script.sleep_sounds
+//       confirm_off: true                                                  starts with a tap, ends with a hold
 //       on_when: { attribute: media_content_id, contains: Thunderstorm }
 //   include: [{ domain: light, area: porch }]
 
 import { PackCard, html, nothing } from "../kit/card.js";
 import { allOff, control, controlStyles, itemOn, runs } from "../kit/controls.js";
 import { isAway, listed, nameOf, shortName } from "../kit/entities.js";
-import { count, entity, exclude, form, include, list, row, text, yes } from "../kit/form.js";
+import { count, entity, exclude, field, form, include, list, row, text, yes } from "../kit/form.js";
 
 const WORKS = ["light", "switch", "fan", "script", "scene", "button", "cover", "lock", "media_player", "input_boolean", "automation", "climate", "humidifier", "input_button", "siren", "vacuum", "valve"];
 
 export const controlFields = row(
   yes("confirm", "Has to be held (reboots, doors, anything you'd regret)"),
+  yes("confirm_off", "Only ending it has to be held"),
   entity("watts", "Shows this power reading while on", { domain: "sensor" }),
   entity("start", "Started by this script instead", { domain: ["script", "scene", "button"] }),
   text("text_on", "Say when on"),
   text("text_off", "Say when off"),
+  field("data", "What to give its script", { object: {} }),
 );
 
 export class ControlsCard extends PackCard {

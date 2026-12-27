@@ -8,7 +8,7 @@
 //   facts: [sensor.loop_estimate, { domain: light, state: "on", name: lights on }]
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
-import { entity, form, icon, text, typed } from "../kit/form.js";
+import { entity, factList, form, icon, text, typed } from "../kit/form.js";
 import { applyQuiet, itemsFor, readAlarms } from "../models/alarms.js";
 import { facts } from "../models/facts.js";
 
@@ -27,7 +27,7 @@ export class HeadingCard extends PackCard {
         icon("icon", "Icon"),
         text("page", "Page it opens"),
         typed("systems", "Alarms about", [], { multiple: true }),
-        entity("facts", "What to say about it", { multiple: true }),
+        factList(),
         entity("alarms", "Alarm list", { domain: "sensor" }),
       ],
       { systems: "The names they have in the alarm list: Power, Garage, Batteries. Empty: everything of its page." },

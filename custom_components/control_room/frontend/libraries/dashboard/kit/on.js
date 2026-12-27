@@ -15,7 +15,8 @@ export function isOn(state) {
   if (domain === "vacuum" || domain === "lawn_mower") return ["cleaning", "returning", "mowing", "on"].includes(now);
   if (domain === "timer") return now === "active";
   if (domain === "person" || domain === "device_tracker") return now === "home";
-  return !OFF_STATES.has(now);
+  // "Standby" is as off as "standby", and so is a reading of 0.0
+  return !OFF_STATES.has(String(now).toLowerCase()) && !(String(now).trim() !== "" && Number(now) === 0);
 }
 
 const WORKING = new Set(["heating", "cooling", "drying", "fan", "preheating", "defrosting", "humidifying", "dehumidifying"]);

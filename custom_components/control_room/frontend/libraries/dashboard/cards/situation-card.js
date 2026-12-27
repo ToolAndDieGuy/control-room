@@ -6,15 +6,17 @@
 //   page: overview                        where the state of the house leads
 //   weather: weather.home
 //   temperature: sensor.outside           your own reading
-//   people: [person.alex, person.sam]     everyone Home Assistant can place, when you don't say
+//   people: [person.alex, { entity: person.sam, name: Dad }]     everyone Home Assistant can place, when you don't say
 //   running:                              said only while it's true
 //     - { entity: binary_sensor.engine, name: Generator running, icon: mdi:engine }
 //     - { entity: sensor.power_source, state: Generator, name: On generator power, level: warning }
+//     - { entity: sensor.washer_power, above: 50, name: Laundry }                  while it's over 50, with its value
+//     - { entity: sensor.crib, state: [level1, level2], show_state: true }         what it says, instead of for how long
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { items, nameOf } from "../kit/entities.js";
-import { LEVEL_OPTIONS, choose, entity, form, icon, list, text, yes } from "../kit/form.js";
-import { clock, isOffline, listed, span, stateParts, stateText } from "../kit/format.js";
+import { LEVEL_OPTIONS, choose, decimal, entity, factList, form, icon, list, text, typed, yes } from "../kit/form.js";
+import { clock, isOffline, listed, stateParts, stateText } from "../kit/format.js";
 import { rank, worst } from "../kit/levels.js";
 import { isOn } from "../kit/on.js";
 import { applyQuiet, readAlarms, tally } from "../models/alarms.js";
@@ -40,18 +42,25 @@ export class SituationCard extends PackCard {
         entity("weather", "Weather", { domain: "weather" }),
         entity("temperature", "Your own temperature outside", { domain: "sensor" }),
         yes("sun", "Next sunrise or sunset"),
-        entity("people", "People (empty: everyone it can place)", { domain: "person", multiple: true }),
+        list("people", "People (empty: everyone it can place)", [{ ...entity("entity", "Person", { domain: "person" }), required: true }, text("name", "Name (empty: the first name)")]),
         yes("no_people", "Leave people out"),
-        list("running", "Say when this is going on", [
-          { ...entity("entity", "Entity"), required: true },
-          text("state", "While it says (empty: on)"),
-          text("name", "Say"),
-          icon("icon", "Icon"),
-          choose("level", "Colour", LEVEL_OPTIONS.slice(1)),
-        ]),
-        entity("facts", "Always say these", { multiple: true }),
+        list(
+          "running",
+          "Say when this is going on",
+          [
+            { ...entity("entity", "Entity"), required: true },
+            text("name", "Say"),
+            typed("state", "While it says (empty: while it's on)", [], { multiple: true }),
+            decimal("above", "Or while its value is above"),
+            yes("show_state", "With what it says, instead of for how long"),
+            icon("icon", "Icon"),
+            choose("level", "Colour", LEVEL_OPTIONS.slice(1)),
+          ],
+          { note: "name" },
+        ),
+        factList("facts", "Always say these"),
       ],
-      { running: "Shown only while it's true, with how long it has been." },
+      { running: "Shown only while it's true: for how long, or its value when it's about a number." },
     );
   }
 
@@ -83,12 +92,14 @@ export class SituationCard extends PackCard {
 
   _people() {
     if (this.config.no_people) return nothing;
-    const ids = items(this.config.people).map((item) => item.entity);
-    const all = (ids.length ? ids : Object.keys(this.hass.states).filter((id) => id.startsWith("person."))).map((id) => this.state(id)).filter((state) => state && (ids.length || !isOffline(state)));
-    return all.map((state) => {
-      const name = String(state.attributes.friendly_name ?? "").split(" ")[0];
+    const chosen = items(this.config.people);
+    const all = (chosen.length ? chosen : Object.keys(this.hass.states).filter((id) => id.startsWith("person.")).map((entity) => ({ entity })))
+      .map((item) => ({ ...item, state: this.state(item.entity) }))
+      .filter(({ state }) => state && (chosen.length || !isOffline(state)));
+    return all.map(({ state, name: own }) => {
+      const name = own || String(state.attributes.friendly_name ?? "").split(" ")[0];
       const home = state.state === "home";
-      const where = home ? "home" : isOffline(state) ? "unknown" : state.state === "not_home" ? `away ${span(Date.now() - this.since(state))}` : `at ${stateText(this.hass, state)}`;
+      const where = home ? "home" : isOffline(state) ? "unknown" : state.state === "not_home" ? `away ${this.forHow(state)}` : `at ${stateText(this.hass, state)}`;
       return html`<button class="chip person ${home ? "" : "out"}" .press=${{ tap: () => this.details(state.entity_id) }}>
         <span class="face">${state.attributes.entity_picture ? html`<img src=${this.hass.hassUrl?.(state.attributes.entity_picture) ?? state.attributes.entity_picture} alt="" />` : name.charAt(0)}</span><span>${name} <small>${where}</small></span>
       </button>`;
@@ -99,9 +110,11 @@ export class SituationCard extends PackCard {
     return items(this.config.running)
       .map((item) => {
         const state = this.state(item.entity);
-        const yesNow = item.state !== undefined && item.state !== "" ? [].concat(item.state).map(String).includes(state?.state) : isOn(state);
-        if (!yesNow) return nothing;
-        return this._chip({ icon: item.icon, state, level: item.level || "advisory", words: html`${nameOf(this.hass, item.entity, item.name)} <small>${span(Date.now() - this.since(state))}</small>`, press: { tap: () => this.details(item.entity) } });
+        const words = [].concat(item.state ?? []).map(String).filter(Boolean);
+        const over = item.above !== undefined && item.above !== "" && item.above !== null;
+        if (!(over ? Number(state?.state) > Number(item.above) : words.length ? words.includes(state?.state) : isOn(state))) return nothing;
+        const much = item.show_state ?? over ? stateText(this.hass, state) : this.forHow(state);
+        return this._chip({ icon: item.icon, state, level: item.level || "advisory", words: html`${nameOf(this.hass, item.entity, item.name)} <small>${much}</small>`, press: { tap: () => this.details(item.entity) } });
       });
   }
 

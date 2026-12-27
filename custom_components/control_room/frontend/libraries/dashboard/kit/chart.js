@@ -19,6 +19,7 @@ export function niceRange(values, { zero = false, include = [] } = {}) {
   if (!all.length) return [0, 1];
   let lo = Math.min(...all);
   let hi = Math.max(...all);
+  if (!lo && !hi) return [0, 1.2];
   if (zero || (lo > 0 && lo < (hi - lo) * 0.25)) lo = Math.min(0, lo);
   const least = Math.max(Math.abs(hi) * 0.02, 0.5e-3);
   if (hi - lo < least) {

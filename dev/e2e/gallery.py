@@ -14,6 +14,7 @@ SYSTEMS = [
     {"name": "Infrastructure", "icon": "mdi:server-network", "page": "infrastructure", "facts": [{"entity": "sensor.fiber_latency", "name": "fiber"}]},
     {"name": "Upkeep", "icon": "mdi:wrench-clock", "page": "upkeep", "facts": [{"label": "reminders", "state": "0", "name": "due", "zero": "nothing due"}]},
     {"name": "Lights", "icon": "mdi:lightbulb-group-outline", "facts": [{"domain": "light", "state": "on", "name": "on", "zero": "all off"}]},
+    {"name": "Journal", "icon": "mdi:timeline-text-outline", "page": "day", "note": "Alerts and events"},
 ]
 LAYERS = [
     {"name": "Power", "icon": "mdi:transmission-tower", "alarms": ["Power", "UPS"], "facts": ["sensor.utility_voltage"]},
@@ -43,6 +44,8 @@ BASSINET = [
     {"entity": "lock.back_door", "states": [{"state": "unlocked", "text": "Unlocked", "level": "warning"}]},
     {"entity": "sensor.generator_next_exercise", "name": "Generator exercise"},
     {"entity": "sensor.basement_plug_power", "name": "Basement plug"},
+    {"entity": "sensor.vent_airflow", "high": 1300},
+    "sensor.last_run", "sensor.nothing_yet",
 ]
 
 GROUPS: dict[str, list[list[dict[str, Any]]]] = {
@@ -67,7 +70,8 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
         [
             card("controls", title="Quick actions", icon="mdi:gesture-tap-button", entities=[
                 "script.all_lights_off", "scene.good_night",
-                {"entity": "media_player.bedroom_speaker", "name": "Sleep sounds", "icon": "mdi:weather-lightning-rainy", "start": "script.sleep_sounds", "on_when": {"attribute": "media_content_id", "contains": "Thunderstorm"}, "text_on": "Playing"},
+                {"entity": "script.pause_ads", "data": {"minutes": 5}},
+                {"entity": "media_player.bedroom_speaker", "name": "Sleep sounds", "icon": "mdi:weather-lightning-rainy", "start": "script.sleep_sounds", "confirm_off": True, "on_when": {"attribute": "media_content_id", "contains": "Thunderstorm"}, "text_on": "Playing"},
                 {"entity": "script.restart_robot", "confirm": True}, "automation.close_the_garage_after_5_minutes", "light.living_room_bookshelf",
             ]),
             card("controls", title="Outside", all_off=True, include=[{"domain": ["light", "switch"], "area": "outside"}]),
@@ -83,7 +87,7 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
             {"entity": "input_number.min_gap", "usual": 15}, "input_number.max_per_day", "input_select.recirc_mode",
             {"entity": "input_boolean.bath_mode", "note": "Holds the loop hot for an hour"}, "automation.72degf_at_8_00_am", "input_datetime.robot_restart", "input_datetime.vpn_paid",
         ]), card("settings", title="Rates", locked=True, entities=["input_number.winter_rate"])],
-        [card("climate", title="Comfort", entities=[
+        [card("controls", title="Heat", entities=["climate.kids_room"]), card("climate", title="Comfort", entities=[
             {"entity": "climate.house", "name": "House", "temperature": "sensor.living_room_temperature", "working": "binary_sensor.recirc_pump"},
             {"entity": "climate.kids_room", "name": "Kids' room"},
         ])],
@@ -107,7 +111,8 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
     "charts": [
         [card("trend", title="Living room air", entities=[{"entity": "sensor.living_room_co2", "name": "CO₂", "high": 1000, "high_warning": 1500}, {"entity": "sensor.living_room_pm25", "name": "PM2.5"}], shade={"entity": "binary_sensor.recirc_pump", "name": "Pump"})],
         [card("trend", title="Temperatures", compare=True, entities=["sensor.living_room_temperature", "sensor.bedroom_temperature", "sensor.kitchen_temperature", "sensor.outside_temperature"]),
-         card("trend", title="House energy", show="bars", price="sensor.electricity_price", entities=["sensor.house_energy_today"])],
+         card("trend", title="House energy", show="bars", price="sensor.electricity_price", entities=["sensor.house_energy_today"]),
+         card("trend", title="What the house always uses", show="bars", figure="min", entities=["sensor.house_power", {"entity": "sensor.house_power", "name": "Highest", "figure": "max"}, "sensor.nothing_yet"])],
         [card("runtime", title="When it ran", entities=["binary_sensor.vertical_freezer_running", "binary_sensor.chest_freezer_running", "binary_sensor.recirc_pump", "cover.garage_door", {"entity": "binary_sensor.garage_eye", "states": [{"state": "on", "level": "warning"}]}])],
         [card("table", title="Where it goes", sort="Now", entities=[
             {"name": n, "entity": f"sensor.{s}_power", "entity2": f"sensor.{s}_energy_today"}
@@ -116,7 +121,7 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
         [card("table", title="Guests", include=[{"match": "sensor.*_status", "label": "guests"}], trim=" status", columns=[
             {"name": "State", "states": [{"state": "stopped", "level": "advisory", "text": "Stopped"}]},
             {"name": "CPU", "find": "_status", "replace": "_cpu", "show": "bar"}, {"name": "Memory", "find": "_status", "replace": "_memory", "show": "bar", "high_warning": 110}, {"name": "Since", "show": "since"},
-        ]), card("table", title="Cats", entities=[{"name": f"Cat {c}", "entity": f"sensor.cat_{c.lower()}_weight", "entity2": f"sensor.cat_{c.lower()}_visits"} for c in "ABC"], columns=[
+        ]), card("table", title="Automations", include=[{"domain": "automation"}], columns=[{"name": "State"}, {"name": "Last ran", "attribute": "last_triggered", "show": "since"}]), card("table", title="Cats", entities=[{"name": f"Cat {c}", "entity": f"sensor.cat_{c.lower()}_weight", "entity2": f"sensor.cat_{c.lower()}_visits"} for c in "ABC"], columns=[
             {"name": "Weight"}, {"name": "30 days", "show": "change", "low_warning": -4}, {"name": "Visits today", "of": "entity2"},
         ])],
     ],
@@ -137,13 +142,14 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
         [card("health", title="Not reporting"), card("updates", title="Updates")],
     ],
     "day": [
-        [card("situation", alarms="sensor.home_alarms", page="overview", weather="weather.home", temperature="sensor.outside_temperature", people=["person.alex_example", "person.sam_example"], running=[
+        [card("situation", alarms="sensor.home_alarms", page="overview", weather="weather.home", temperature="sensor.outside_temperature", people=["person.alex_example", {"entity": "person.sam_example", "name": "Dad"}], running=[
+            {"entity": "sensor.washer_watts", "above": 50, "name": "Laundry", "icon": "mdi:washing-machine"}, {"entity": "sensor.snoo_state", "state": ["level1", "baseline"], "name": "Bassinet", "show_state": True},
             {"entity": "binary_sensor.vertical_freezer_running", "name": "Freezer running"}, {"entity": "sensor.power_source", "state": "Generator", "name": "On generator power", "level": "warning"},
-        ], facts=["sensor.house_power"])],
+        ], facts=["sensor.house_power", {"domain": "light", "state": "on", "name": "lights on"}])],
         [card("recap", alarms="sensor.home_alarms", entities=["cover.garage_door", "lock.front_door", "binary_sensor.kitchen_slider"])],
         [card("heading", title="Hot water", icon="mdi:water-boiler", page="water", facts=[{"entity": "sensor.loop_estimate", "name": "loop"}]),
          card("heading", title="Homestead", icon="mdi:barn", page="homestead", alarms="sensor.home_alarms", facts=["sensor.outside_temperature"])],
-        [card("weather", entity="weather.home", title="Weather", temperature="sensor.outside_temperature", days=6, heads_up=[
+        [card("weather", entity="weather.home", title="Weather", temperature="sensor.outside_temperature", days=6, sun=True, heads_up=[
             {"when": "low", "below": 12, "text": "Hard freeze: check the coop heater", "level": "warning"}, {"when": "snow"}, {"when": "wind", "above": 25},
         ])],
         [card("log", title="Perimeter", hours=48, include=[{"domain": ["lock", "cover"]}], entities=["binary_sensor.kitchen_slider", "binary_sensor.garage_eye", "light.living_room_main"])],

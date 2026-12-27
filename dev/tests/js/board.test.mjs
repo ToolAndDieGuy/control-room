@@ -290,5 +290,5 @@ test("in Control Room's own cards an entity takes along its own piece and nothin
   assert.equal(got.card.visibility.length, 1, "when it shows is a person's to decide");
   assert.equal(after({ type: "custom:cr-weather", entity: "weather.gone" }, "weather.gone").card, undefined);
   const weather = view({ type: "custom:cr-weather", title: "Weather", entity: "weather.home", temperature: "sensor.gone" });
-  assert.equal(describePath(weather, "views.0.sections.0.cards.0.temperature").text, "Power › Section 1 › Weather, its temperature");
+  assert.equal(describePath(weather, "views.0.sections.0.cards.0.temperature").text, "Power › Weather, its temperature", "a section goes by its first card's title");
 });

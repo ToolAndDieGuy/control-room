@@ -5,14 +5,15 @@
 //   entity: weather.home
 //   temperature: sensor.outside_temperature      your own reading, instead of the service's
 //   days: 5
+//   sun: true                                     sunrise, sunset and how long it's light
 //   heads_up:                                     hard frost, heat, snow, heavy rain and strong wind when you don't say
 //     - { when: low, below: 10, text: "Check the coop heater", level: warning }
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { nameOf } from "../kit/entities.js";
 import { LEVEL_OPTIONS, choose, count, decimal, entity, form, list, text, yes } from "../kit/form.js";
-import { clock, daysAway, number, stateParts, stateText, weekday } from "../kit/format.js";
-import { headsUp, usualRules, weekRange } from "../models/weather.js";
+import { clock, daysAway, long, number, stateParts, stateText, weekday } from "../kit/format.js";
+import { daylight, headsUp, usualRules, weekRange } from "../models/weather.js";
 
 const ICONS = { "clear-night": "weather-night", cloudy: "weather-cloudy", exceptional: "alert-circle-outline", fog: "weather-fog", hail: "weather-hail", lightning: "weather-lightning", "lightning-rainy": "weather-lightning-rainy", partlycloudy: "weather-partly-cloudy", pouring: "weather-pouring", rainy: "weather-rainy", snowy: "weather-snowy", "snowy-rainy": "weather-snowy-rainy", sunny: "weather-sunny", windy: "weather-windy", "windy-variant": "weather-windy-variant" };
 const iconOf = (condition) => `mdi:${ICONS[condition] ?? "weather-cloudy"}`;
@@ -35,6 +36,7 @@ export class WeatherCard extends PackCard {
         entity("humidity", "Your own humidity outside", { domain: "sensor" }),
         count("days", "Days ahead", { min: 0, max: 10 }),
         yes("hours", "The next hours too"),
+        yes("sun", "Sunrise and sunset"),
         list("heads_up", "Point out", [
           choose("when", "When", [
             ["low", "The day's low"],
@@ -133,6 +135,7 @@ export class WeatherCard extends PackCard {
     const share = (v) => ((v - lo) / (hi - lo || 1)) * 100;
     const heads = headsUp(days, this.config.heads_up?.length ? this.config.heads_up : usualRules(units));
     const hours = (this._hourly ?? []).filter((hour) => Date.parse(hour.datetime) > Date.now() - 1800000).filter((_, i) => i % 3 === 0).slice(0, 8);
+    const light = this.config.sun ? daylight(this.state("sun.sun")) : null;
     return html`<ha-card>
       ${this.head({ side: nothing })}
       <button class="hit now" .press=${{ tap: () => this.details(this.config.entity) }}>
@@ -140,6 +143,7 @@ export class WeatherCard extends PackCard {
         <span class="big">${now}°</span>
         <span class="text stack"><b>${stateText(this.hass, state)}</b><span class="msg">${[wet ? `${stateText(this.hass, wet)} humidity` : Number.isFinite(a.humidity) ? `${a.humidity}% humidity` : null, Number.isFinite(a.wind_speed) ? `wind ${number(a.wind_speed, this.hass, 0)} ${units.wind}` : null, Number.isFinite(a.apparent_temperature) ? `feels like ${this._degrees(a.apparent_temperature)}` : null].filter(Boolean).join(" · ")}</span></span>
       </button>
+      ${light ? html`<button class="hit sun" .press=${{ tap: () => this.details("sun.sun") }}><ha-icon .icon=${"mdi:weather-sunset-up"} title="Sunrise"></ha-icon>${clock(light.rise, this.hass)}<ha-icon .icon=${"mdi:weather-sunset-down"} title="Sunset"></ha-icon>${clock(light.set, this.hass)}<span class="msg">${long(light.lasts)} of light</span></button>` : nothing}
       ${
         heads.length
           ? html`<div class="heads">${heads.map((h) => html`<span class="heads-up ${h.level}"><ha-icon .icon=${{ low: "mdi:snowflake", high: "mdi:thermometer-high", snow: "mdi:weather-snowy-heavy", rain: "mdi:weather-pouring", wind: "mdi:weather-windy", chance: "mdi:umbrella-outline" }[h.when]}></ha-icon><b>${this._say(h, units)}</b><span class="msg">${daysAway(Date.parse(h.day.datetime)) === 0 ? "Today" : weekday(Date.parse(h.day.datetime), this.hass, "long")}${h.days > 1 ? `, for ${h.days} days` : ""}</span></span>`)}</div>`
@@ -154,7 +158,7 @@ export class WeatherCard extends PackCard {
                 ><span class="bar" aria-hidden="true">${Number.isFinite(day.templow) ? html`<span style="left:${share(day.templow)}%;right:${100 - share(day.temperature)}%"></span>` : nothing}</span><span class="high">${this._degrees(day.temperature)}</span>`,
             )}</div>`
           : Number(this.config.days) && !this._daily
-            ? html`<div class="note">${nameOf(this.hass, this.config.entity)} gives no forecast</div>`
+            ? html`<div class="note">${(a.supported_features ?? 0) & (CAN.daily | CAN.twice_daily) ? "Waiting for the forecast…" : `${nameOf(this.hass, this.config.entity)} gives no forecast`}</div>`
             : nothing
       }
     </ha-card>`;
@@ -174,6 +178,29 @@ export class WeatherCard extends PackCard {
       }
       .now .big {
         font-size: 1.75rem;
+      }
+      .sun {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 2px 6px;
+        width: 100%;
+        min-height: 0;
+        padding-top: 2px;
+        padding-bottom: 8px;
+        border-radius: var(--in);
+        font-size: 0.875rem;
+        font-variant-numeric: tabular-nums;
+        --mdc-icon-size: 18px;
+      }
+      .sun ha-icon {
+        color: var(--quiet);
+      }
+      .sun ha-icon ~ ha-icon {
+        margin-inline-start: 8px;
+      }
+      .sun .msg {
+        margin-inline-start: 8px;
       }
       .heads {
         display: grid;

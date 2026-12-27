@@ -21,6 +21,7 @@
 //   columns:
 //     - { name: State }
 //     - { name: Last seen, find: _node_status, replace: _last_seen, show: since }
+//     - { name: Last ran, attribute: last_triggered, show: since }        an attribute's time
 //
 // A column shows the value, a bar, its share of the total, how long ago (since), a little graph (trend), how much it
 // changed over `days` (change) or who changed it (who). Limits on a column colour the rows outside them.
@@ -29,12 +30,15 @@ import { PackCard, css, html, nothing } from "../kit/card.js";
 import { shareBar, sparkline } from "../kit/draw.js";
 import { isAway, listed, nameOf, whoChanged } from "../kit/entities.js";
 import { LEVEL_OPTIONS, choose, count, entity, exclude, form, include, limits, list, text, yes } from "../kit/form.js";
-import { ago, isNumeric, isOffline, isTime, span, stateText, valueText } from "../kit/format.js";
+import { ago, isNumeric, isOffline, isTime, stateText, valueText } from "../kit/format.js";
 import { judge, normalRange, rank, stateLevel, worst } from "../kit/levels.js";
 import { cellEntity, cellNumber, columnSums, sortRows } from "../models/table.js";
 
 const RIGHT = new Set(["bar", "share", "change"]);
 const MANY = 14;
+
+/** The time a "since" cell is about: its attribute's or the entity's own; null when it's how long it has been as it is. */
+const moment = (state, c) => (c.attribute ? Date.parse(state?.attributes?.[c.attribute] ?? "") : isTime(state) ? Date.parse(state.state) : null);
 
 export class TableCard extends PackCard {
   static properties = { ...PackCard.properties, _sort: { state: true }, _down: { state: true }, _search: { state: true }, _all: { state: true } };
@@ -134,7 +138,7 @@ export class TableCard extends PackCard {
   /** What a cell is sorted by. */
   _key(r, c) {
     const id = cellEntity(r, c);
-    if (c.show === "since") return -Date.parse(isTime(this.hass.states[id]) ? this.hass.states[id].state : this.hass.states[id]?.last_changed);
+    if (c.show === "since") return -(moment(this.hass.states[id], c) ?? this.since(this.hass.states[id]));
     if (c.show === "change") return this._change(id)?.by ?? NaN;
     const n = cellNumber(this.hass.states, r, c);
     return Number.isFinite(n) ? n : isOffline(this.hass.states[id]) ? null : (this.hass.states[id]?.state ?? null);
@@ -158,8 +162,8 @@ export class TableCard extends PackCard {
     if (!state) return { body: "—", level: "normal" };
     const show = c.show || "value";
     if (show === "since") {
-      const at = Date.parse(isTime(state) ? state.state : state.last_changed);
-      return { body: Number.isFinite(at) ? (isTime(state) ? ago(at) : span(Date.now() - at)) : "—", level: "normal" };
+      const at = moment(state, c);
+      return { body: at === null ? this.forHow(state) : Number.isFinite(at) ? ago(at) : "Never", level: "normal" };
     }
     if (show === "who") return { body: whoChanged(this.hass, state) || "—", level: "normal" };
     if (isOffline(state) && !c.attribute) return { body: state.state === "unknown" ? "—" : "Not reporting", level: state.state === "unknown" ? "normal" : "warning", quiet: true };

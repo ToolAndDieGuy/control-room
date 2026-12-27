@@ -59,6 +59,10 @@ sensor("living_room_co2", "Living room CO2", "Living room", 1120, "ppm", "carbon
 sensor("living_room_pm25", "Living room PM2.5", "Living room", 3.2, "µg/m³", "pm25", history=wave(1, 6, 8))
 sensor("bedroom_temperature", "Bedroom Temperature", "Bedroom", 66.5, "°F", "temperature", decimals=1, history=wave(64, 67))
 sensor("bedroom_humidity", "Bedroom Humidity", "Bedroom", 52, "%", "humidity", history=wave(45, 58, 12))
+sensor("vent_airflow", "Vent airflow", "Kitchen", 1180, "ft³/min", "volume_flow_rate", history=wave(1100, 1240))
+sensor("last_run", "Last run", "Basement", 34.56, "min", "duration", history=wave(25.4, 37.5, 6))
+sensor("washer_watts", "Washer", "Basement", 412, "W", "power", history=wave(380, 430, 6))
+sensor("nothing_yet", "Nothing yet", "Basement", 0, "W", "power", history=wave(0, 0))
 sensor("kitchen_temperature", "Kitchen Temperature", "Kitchen", 68.1, "°F", "temperature", decimals=1, history=wave(65, 71, 12))
 sensor("outside_temperature", "Outside Temperature", "Outside", 31.6, "°F", "temperature", decimals=1, history={**wave(21, 43), "falling": True})
 sensor("outside_humidity", "Outside Humidity", "Outside", 84, "%", "humidity", history=wave(66, 86))
@@ -231,6 +235,7 @@ YAML: dict[str, Any] = {
         "furnace_filter_done": {"alias": "Furnace filter done", "sequence": [{"action": "counter.reset", "target": {"entity_id": "counter.furnace_filter"}}]},
         "dehumidifier_filter_done": {"alias": "Dehumidifier filter done", "sequence": [{"action": "counter.reset", "target": {"entity_id": "counter.dehumidifier_filter"}}]},
         "restart_robot": {"alias": "Restart the litter robot", "icon": "mdi:restart", "sequence": [{"delay": 1}]},
+        "pause_ads": {"alias": "Pause the ad blocking", "icon": "mdi:pause-circle-outline", "fields": {"minutes": {"example": 5}}, "sequence": [{"action": "input_text.set_value", "target": {"entity_id": "input_text.last_decision"}, "data": {"value": "Ads allowed for {{ minutes | default('?') }} min"}}]},
         "sleep_sounds": {"alias": "Sleep sounds", "icon": "mdi:weather-lightning-rainy", "sequence": [{"delay": 1}]},
     },
     "scene": [{"id": "good_night", "name": "Good night", "icon": "mdi:power-sleep", "entities": {"light.living_room_lamp": "off"}}],

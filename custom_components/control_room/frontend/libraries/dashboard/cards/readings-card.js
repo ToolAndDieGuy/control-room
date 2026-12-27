@@ -19,7 +19,7 @@ import { PackCard, css, html, nothing } from "../kit/card.js";
 import { gaugeBar, sparkline } from "../kit/draw.js";
 import { isAway, listed, nameOf, shortName } from "../kit/entities.js";
 import { LEVEL_OPTIONS, choose, count, exclude, form, include, limits, list, row, text, yes } from "../kit/form.js";
-import { ago, ahead, isNumeric, isOffline, isTime, plainNumber, silentFor, span, stateParts, stateText, valueText } from "../kit/format.js";
+import { ago, ahead, isNumeric, isOffline, isTime, rangeText, span, stateParts, stateText, valueText } from "../kit/format.js";
 import { hasLimits, judge, normalRange, rank, stateLevel } from "../kit/levels.js";
 import { lowHigh, outlook } from "../models/outlook.js";
 
@@ -87,7 +87,7 @@ export class ReadingsCard extends PackCard {
       heading: false,
     };
     if (!state || isOffline(state)) {
-      return { ...out, offline: true, parts: { value: "—", unit: "" }, said: state ? (state.state === "unknown" ? "No value yet" : silentFor(this.since(state))) : "Doesn't exist" };
+      return { ...out, offline: true, parts: { value: "—", unit: "" }, said: state?.state === "unknown" ? "No value yet" : this.silence(state) };
     }
     const still = Number(item.quiet_after) > 0 && Date.now() - Date.parse(state.last_updated ?? state.last_changed) > item.quiet_after * 60000;
     if (still) Object.assign(out, { level: "warning", said: `Nothing new for ${span(Date.now() - Date.parse(state.last_updated ?? state.last_changed))}` });
@@ -108,7 +108,7 @@ export class ReadingsCard extends PackCard {
         out.heading = true;
         out.said = `${valueText(this.hass, state, next.reaches.at)} in about ${span(next.reaches.inMs)}`;
       } else if (day && day.high > day.low) {
-        out.said = `${plainNumber(this.hass, day.low)} to ${valueText(this.hass, state, day.high)}`;
+        out.said = rangeText(this.hass, state, day.low, day.high);
       }
       return out;
     }
@@ -118,7 +118,7 @@ export class ReadingsCard extends PackCard {
       const at = Date.parse(state.state);
       return { ...out, parts: { value: at > Date.now() ? ahead(at) : ago(at), unit: "" }, said: out.said || stateText(this.hass, state) };
     }
-    return { ...out, parts: { value: meant.text || stateText(this.hass, state), unit: "" }, said: out.said || `for ${span(Date.now() - Date.parse(state.last_changed)).replace("now", "under a minute")}`, words: true };
+    return { ...out, parts: { value: meant.text || stateText(this.hass, state), unit: "" }, said: out.said || `for ${this.forHow(state).replace("now", "under a minute")}`, words: true };
   }
 
   _press(read) {
@@ -131,7 +131,7 @@ export class ReadingsCard extends PackCard {
   }
 
   _value(read) {
-    return html`<span class="value ${read.words ? "" : "big"}">${read.parts.value}${read.parts.unit ? html`<small>${read.parts.unit}</small>` : nothing}${this._arrow(read)}</span>`;
+    return html`<span class="value ${read.words ? "" : "big"}">${read.parts.value}<span class="tail">${read.parts.unit ? html`<small>${read.parts.unit}</small>` : nothing}${this._arrow(read)}</span></span>`;
   }
 
   _cell(read) {
@@ -228,8 +228,12 @@ export class ReadingsCard extends PackCard {
       }
       .reading .value {
         display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      .tail {
+        display: inline-block; /* a long unit goes to the next line whole */
+        white-space: nowrap;
       }
       .reading .value:not(.big) {
         font-weight: 500;

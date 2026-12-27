@@ -58,7 +58,7 @@ export function outlook(series, value, limits = {}, { now = Date.now(), window =
   const fitted = line(recent);
   if (!fitted || !spread) return steady;
   const moved = Math.abs(fitted.perHour * window);
-  if (moved < Math.max((spread.high - spread.low) * 0.1, Math.abs(value) * 0.002)) return steady;
+  if (!moved || moved < Math.max((spread.high - spread.low) * 0.1, Math.abs(value) * 0.002)) return steady;
   const rising = fitted.perHour > 0;
   const out = { direction: rising ? "rising" : "falling", perHour: fitted.perHour, reaches: null };
   if (fitted.fit < 0.6) return out;

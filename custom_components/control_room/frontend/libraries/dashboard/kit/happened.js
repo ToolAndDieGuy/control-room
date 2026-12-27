@@ -18,6 +18,12 @@ export function happened(hass, state, value, said = "") {
   if (domain === "script") return value === "off" ? "finished" : "ran";
   if (domain === "scene") return "was set";
   if (domain === "button" || domain === "input_button") return "was pressed";
+  if (domain === "event") {
+    // its state is only the time; what it was is known for the last one
+    const type = value === state?.state ? state.attributes?.event_type : null;
+    const words = type ? (hass?.formatEntityAttributeValue?.(state, "event_type") ?? String(type).replace(/_/g, " ")) : "";
+    return words.toLowerCase() || ({ doorbell: "rang", button: "was pressed", motion: "saw motion" }[kind] ?? "happened");
+  }
   if (domain === "person" || domain === "device_tracker") return value === "home" ? "came home" : value === "not_home" ? "left" : `arrived at ${value}`;
   if (domain === "cover" || domain === "valve" || DOORS.has(kind)) {
     const word = { open: "opened", on: "opened", closed: "closed", off: "closed", opening: "is opening", closing: "is closing" }[value];
@@ -25,6 +31,12 @@ export function happened(hass, state, value, said = "") {
   }
   if (domain === "lock") return { locked: "locked", unlocked: "unlocked", jammed: "jammed", locking: "is locking", unlocking: "is unlocking" }[value] ?? value;
   if (domain === "binary_sensor" && SEEN[kind]) return SEEN[kind][value === "on" ? 0 : 1];
+  if (domain === "media_player") return { playing: "started playing", paused: "was paused", idle: "stopped playing", standby: "went to standby", on: "turned on", off: "turned off" }[value] ?? value;
+  if (domain === "climate" || domain === "water_heater") return value === "off" ? "turned off" : `set to ${(state ? stateText(hass, { ...state, state: value }) : String(value)).toLowerCase()}`;
+  if (domain === "vacuum" || domain === "lawn_mower") {
+    const word = { cleaning: "started cleaning", mowing: "started mowing", docked: "docked", returning: "is going back", paused: "was paused", idle: "stopped", error: "got stuck" }[value];
+    if (word) return word;
+  }
   if (ON_OFF.has(domain) && (value === "on" || value === "off")) return `turned ${value}`;
   if (value === null || value === undefined) return said || "changed";
   const text = state ? stateText(hass, { ...state, state: value }) : String(value);

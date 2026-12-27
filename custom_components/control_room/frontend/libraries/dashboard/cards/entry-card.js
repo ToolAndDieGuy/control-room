@@ -14,7 +14,7 @@
 import { PackCard, css, html, nothing } from "../kit/card.js";
 import { domainOf, isAway, listed, nameOf, whoChanged } from "../kit/entities.js";
 import { count, entity, form, list, row, text, yes } from "../kit/form.js";
-import { isOffline, listed as said, plural, silentFor, span, stateText } from "../kit/format.js";
+import { isOffline, listed as said, plural, stateText } from "../kit/format.js";
 import { isOn } from "../kit/on.js";
 
 export class EntryCard extends PackCard {
@@ -81,8 +81,7 @@ export class EntryCard extends PackCard {
     // a jammed lock says so, whatever became of the last try
     const work = state?.state === "jammed" && this.work(item.entity)?.level === "warning" ? null : this.work(item.entity);
     if (!state || isOffline(state)) {
-      const text2 = state ? silentFor(this.since(state)) : "Doesn't exist";
-      return this.row({ icon: item.icon, state, name, text: text2, offline: true, press: { tap: () => this.details(item.entity) } });
+      return this.row({ icon: item.icon, state, name, text: this.silence(state), offline: true, press: { tap: () => this.details(item.entity) } });
     }
     const open = isOn(state);
     const minutes = (Date.now() - this.since(state)) / 60000;
@@ -110,7 +109,7 @@ export class EntryCard extends PackCard {
       busy,
       name,
       text: text2,
-      end: html`<span class="since">${span(Date.now() - this.since(state))}</span>`,
+      end: html`<span class="since">${this.forHow(state)}</span>`,
       press: { tap: () => this.details(item.entity) },
       acts: act,
     });

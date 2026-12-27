@@ -19,7 +19,7 @@ import { PackCard, html, nothing } from "../kit/card.js";
 import { TO_OPTIONS, usualTo } from "../kit/doing.js";
 import { choose, count, entity, form, list, text, yes } from "../kit/form.js";
 import { HOUR, ago, long, plural, span, when } from "../kit/format.js";
-import { FLICKERS, applyQuiet, cameAndWent, foldAdvisories, readAlarms, tally } from "../models/alarms.js";
+import { FLICKERS, applyQuiet, cameAndWent, foldAdvisories, quietKey, readAlarms, tally } from "../models/alarms.js";
 
 const DAY_HOURS = 24;
 
@@ -68,7 +68,7 @@ export class AlarmsCard extends PackCard {
   _fixes(item) {
     const fixes = (this.config.buttons ?? []).filter((b) => b.entity && String(b.system ?? "").toLowerCase() === item.system.toLowerCase());
     return fixes.map((fix) => {
-      const key = `${item.key}|${fix.entity}`;
+      const key = `${quietKey(item)}|${fix.entity}`;
       const work = this.work(key);
       if (work?.level === "busy") return this.button(work.text, {}, { cls: "act", disabled: true });
       const run = () => this.send(fix.entity, fix.to || usualTo(fix.entity), { key });
@@ -80,8 +80,9 @@ export class AlarmsCard extends PackCard {
 
   async _quiet(item, until) {
     this._open = undefined;
-    const done = await this.ask("alarms.quiet", { key: item.key, name: `${item.system}: ${item.message}`, until });
-    if (done) this.say(until ? `Quiet until ${when(until, this.hass)}. Alerts still go out.` : "Quiet until it clears. Alerts still go out.", () => this.ask("alarms.unquiet", { key: item.key }));
+    const key = quietKey(item);
+    const done = await this.ask("alarms.quiet", { key, name: `${item.system}: ${item.message}`.slice(0, 200), until });
+    if (done) this.say(until ? `Quiet until ${when(until, this.hass)}. Alerts still go out.` : "Quiet until it clears. Alerts still go out.", () => this.ask("alarms.unquiet", { key }));
   }
 
   _options(item, past) {
@@ -93,7 +94,7 @@ export class AlarmsCard extends PackCard {
       ${item.entity ? this.button("Details", { tap: () => this.details(item.entity) }, { icon: "mdi:information-outline" }) : nothing}
       ${
         item.quiet
-          ? this.button("Show it again", { tap: () => ((this._open = undefined), this.ask("alarms.unquiet", { key: item.key })) }, { icon: "mdi:bell-outline" })
+          ? this.button("Show it again", { tap: () => ((this._open = undefined), this.ask("alarms.unquiet", { key: item.quiet.key })) }, { icon: "mdi:bell-outline" })
           : html`${item.level === "alarm" ? nothing : this.button("Quiet until it clears", { tap: () => this._quiet(item, null) }, { icon: "mdi:bell-sleep-outline" })}
             ${this.button(`Quiet for ${plural(hours, "hour")}`, { tap: () => this._quiet(item, Date.now() + hours * HOUR) }, { icon: "mdi:bell-sleep-outline" })}`
       }`;
@@ -108,10 +109,10 @@ export class AlarmsCard extends PackCard {
       name: item.system,
       text: html`${item.message}<span class="sr">, ${item.level}</span>${flickers ? html` <span class="note">keeps coming back</span>` : nothing}`,
       end: Number.isFinite(at) ? html`<span class="since">${item.quiet?.until ? `quiet until ${when(Date.parse(item.quiet.until), this.hass)}` : span(Date.now() - at)}</span>` : nothing,
-      press: { tap: () => (item.view ? this.page(item.view) : this.details(item.entity)), hold: () => this.toggleOpen(item.key) },
+      press: { tap: () => (item.view ? this.page(item.view) : this.details(item.entity)), hold: () => this.toggleOpen(quietKey(item)) },
       title: "Tap to open its page, hold for more",
       acts: item.quiet ? nothing : this._fixes(item),
-      drawer: this._open === item.key ? this._options(item, past) : nothing,
+      drawer: this._open === quietKey(item) ? this._options(item, past) : nothing,
     });
   }
 

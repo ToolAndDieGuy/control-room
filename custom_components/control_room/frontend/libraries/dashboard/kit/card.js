@@ -9,6 +9,7 @@
 
 import { ControlRoomCard, html, nothing } from "../../../sdk/index.js";
 import { changedAt, heldSince } from "./entities.js";
+import { HOUR, MINUTE, span } from "./format.js";
 import { attachPress } from "./press.js";
 import { onMinute, onSight } from "./shared.js";
 import { kitStyles } from "./styles.js";
@@ -17,6 +18,7 @@ export { css, html, nothing, svg } from "../../../sdk/index.js";
 
 const NO_HOME = Object.freeze({ quiet: [], journal: [], later: [] });
 const NOTICE_MS = 20000;
+const FOLLOW_HOURS = 48;
 
 export class PackCard extends ControlRoomCard {
   static properties = { ...ControlRoomCard.properties, _open: { state: true } };
@@ -34,6 +36,9 @@ export class PackCard extends ControlRoomCard {
     this.connectedWhileHidden = true; // Home Assistant keeps a card that hides itself on the page
     this._seen = new Set();
     this._works = new Map(); // entity (or any key) -> {text, level, retry}
+    this._held = {}; // entity -> its last two days [{t, s}], for since()
+    this._heldAt = new Map(); // entity -> when that was fetched
+    this._asked = new Set(); // whose is wanted next: since() was asked about them
     this._stop = [];
   }
 
@@ -77,6 +82,12 @@ export class PackCard extends ControlRoomCard {
   }
 
   // the config ---------------------------------------------------------------------------------------------------------
+
+  /** Its settings, for Home Assistant's card dialog and the Board; loaded when someone edits a card. */
+  static async getConfigElement() {
+    const { cardEditor } = await import("./editor.js");
+    return cardEditor(this);
+  }
 
   validateConfig(config) {
     const merged = { ...this.constructor.defaults, ...config };
@@ -130,15 +141,52 @@ export class PackCard extends ControlRoomCard {
     this.requestUpdate();
   }
 
-  /** In load(): keep the last two days of these at hand, so since() can say how long, restarts included. */
-  follow(ids, hours = 48) {
-    const wanted = [...new Set(ids)].filter(Boolean);
-    if (wanted.length) this.pull("_held", "history.states", { entities: wanted, hours });
+  updated(changed) {
+    super.updated?.(changed);
+    if (this._asked.size && this.inSight) this._lookBack();
   }
 
-  /** Since when an entity is as it is now (ms). */
+  /** In load(), when a card knows it will ask since() about these: they're looked up right away, not after the first draw. */
+  follow(ids) {
+    for (const id of ids) if (id && !this._heldAt.has(id)) this._asked.add(id);
+    if (this._asked.size) this._lookBack();
+  }
+
+  async _lookBack() {
+    const entities = [...this._asked];
+    this._asked.clear();
+    for (const id of entities) this._heldAt.set(id, Date.now());
+    try {
+      Object.assign(this._held, await this.cr.request("history.states", { entities, hours: FOLLOW_HOURS }, { timeout: 60000 }));
+      this.requestUpdate();
+    } catch {
+      // without a history, it counts from what Home Assistant says
+    }
+  }
+
+  /** Since when an entity is as it is now (ms), by its history: a restart doesn't start the count again. */
   since(state) {
-    return heldSince(this._held?.[state?.entity_id], state?.state, changedAt(state));
+    const id = state?.entity_id;
+    const changed = changedAt(state);
+    const at = this._heldAt.get(id);
+    const newer = changed > at; // it changed after its history was looked up
+    if (id && (at === undefined || (newer && Date.now() - at > MINUTE))) this._asked.add(id);
+    return newer ? changed : heldSince(this._held[id], state?.state, changed);
+  }
+
+  /** The same in words: "5 h", or "over 2 days" when it has been so for as long as was looked back. */
+  forHow(state) {
+    const since = this.since(state);
+    const past = this._held[state?.entity_id];
+    const all = past?.length && since === past[0].t && since <= this._heldAt.get(state.entity_id) - FOLLOW_HOURS * HOUR + 2 * MINUTE;
+    return `${all ? "over " : ""}${span(Date.now() - since)}`;
+  }
+
+  /** Why an entity shows nothing: "Not reporting for 3 h", or it isn't there (right after a start it may still come). */
+  silence(state) {
+    if (!state) return this.hass?.config?.state && this.hass.config.state !== "RUNNING" ? "Home Assistant is starting" : "Doesn't exist";
+    const how = this.forHow(state);
+    return how === "now" ? "Not reporting" : `Not reporting for ${how}`;
   }
 
   // doing --------------------------------------------------------------------------------------------------------------

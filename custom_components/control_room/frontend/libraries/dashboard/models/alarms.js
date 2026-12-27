@@ -23,12 +23,16 @@ function listOf(items) {
   }
 }
 
+/** "Door open 20 min" and "Door open 21 min" say the same. */
+const withoutNumbers = (text) => text.replace(/\d+(\.\d+)?/g, "#");
+
 function itemOf(raw, index = 0) {
   const system = String(raw.sys ?? "");
   const message = String(raw.msg ?? "");
+  const words = withoutNumbers(`${system}: ${message}`);
   return {
-    // without a check's own name, its words with the numbers taken out ("Door open 20 min" is "Door open 21 min")
-    key: String(raw.k ?? `${system}|${message.replace(/\d+(\.\d+)?/g, "#")}`),
+    key: String(raw.k ?? words), // without a check's own name, its words are one
+    words,
     index,
     p: LEVEL_OF[raw.p] ? Number(raw.p) : 3,
     level: LEVEL_OF[raw.p] ?? "advisory",
@@ -65,16 +69,25 @@ export function tally(items) {
     .filter((count) => count.n > 0);
 }
 
-/** Split off what's quieted: until a time, or until it clears (one that came back since then isn't quiet any more). */
+/** What an alarm is quieted under. One check can say several things (two doors): each is quieted for itself. */
+export const quietKey = (item) => (item.key === item.words ? item.key : `${item.key}|${item.words}`).slice(0, 160);
+
+/**
+ * Split off what's quieted: until a time, or until it clears. One that came back since then isn't quiet any more, nor is
+ * one that says something new ("1 due: filter" that became "2 due: filter, plants").
+ */
 export function applyQuiet(items, quiet = [], now = Date.now()) {
   const by = new Map(quiet.map((entry) => [entry.key, entry]));
+  // before 0.3.1 it was kept under the check's name alone: then only if it said the same
+  const older = (item, entry) => (entry && (!entry.name || withoutNumbers(entry.name) === item.words) ? entry : null);
+  const found = (item) => by.get(quietKey(item)) ?? older(item, by.get(item.key));
   const isQuiet = (item) => {
-    const entry = by.get(item.key);
+    const entry = found(item);
     if (!entry) return false;
     if (entry.until) return Date.parse(entry.until) > now;
     return !item.since || Date.parse(item.since) <= Date.parse(entry.at);
   };
-  return { active: items.filter((item) => !isQuiet(item)), quieted: items.filter(isQuiet).map((item) => ({ ...item, quiet: by.get(item.key) })) };
+  return { active: items.filter((item) => !isQuiet(item)), quieted: items.filter(isQuiet).map((item) => ({ ...item, quiet: found(item) })) };
 }
 
 /** Alarms and warnings always show; advisories past `max` fold behind a button (never just one: it would fit). */
@@ -92,6 +105,23 @@ export function itemsFor(items, { page = null, systems = null } = {}) {
   return { items: mine, level: worst(mine.map((item) => item.level)) };
 }
 
+const SETTLES = 10 * 60000;
+/**
+ * The rows without those of Home Assistant starting up: for some minutes half the house isn't there yet, and what comes
+ * and goes then says nothing. Only how it stood at the end of that counts.
+ */
+function settled(rows) {
+  let until = -Infinity;
+  return rows.filter((row, i) => {
+    if (row.state === "unavailable" || row.state === "unknown") {
+      until = row.t + SETTLES;
+      return false;
+    }
+    const next = rows[i + 1];
+    return row.t >= until || !next || next.t >= until;
+  });
+}
+
 /**
  * What came and went, from the sensor's own past: [{ key, system, message, icon, entity, view, level, times, last, stays }],
  * the latest first. `times` counts how often it came, `last` is when it last cleared, `stays` how long it lasted at most.
@@ -100,8 +130,8 @@ export function itemsFor(items, { page = null, systems = null } = {}) {
 export function cameAndWent(rows, { now = Date.now() } = {}) {
   const seen = new Map(); // key -> record
   let present = null;
-  for (const row of rows) {
-    if (row.state === "unavailable" || row.state === "unknown" || !row.attributes || row.attributes.items === undefined) continue;
+  for (const row of settled(rows)) {
+    if (!row.attributes || row.attributes.items === undefined) continue;
     const items = new Map(
       listOf(row.attributes.items)
         .filter((item) => item && typeof item === "object")

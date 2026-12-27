@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyQuiet, cameAndWent, foldAdvisories, itemsFor, pagePath, readAlarms, tally } from "../../../custom_components/control_room/frontend/libraries/dashboard/models/alarms.js";
+import { applyQuiet, cameAndWent, foldAdvisories, itemsFor, pagePath, quietKey, readAlarms, tally } from "../../../custom_components/control_room/frontend/libraries/dashboard/models/alarms.js";
 
 const sensor = (items, state = String(items.length)) => ({ state, attributes: { items } });
 const item = (p, sys, extra = {}) => ({ p, sys, msg: `${sys} message`, entity: "sensor.x", view: "power", icon: "mdi:flash", ...extra });
@@ -53,6 +53,19 @@ test("quiet lasts until its time, or until the alarm clears and comes back", () 
   assert.deepEqual(names([{ key: "door", at: "2026-12-26T08:00:00Z", until: "2026-12-26T11:00:00Z" }]), ["Door", "Mail"], "its time is over");
 });
 
+test("quieting one line never hides another, or something new", () => {
+  const list = (...messages) => readAlarms(sensor(messages.map((msg) => item(2, "Climate", { k: "climate", msg, since: "2026-12-26T10:00:00Z" })))).items;
+  const left = (items, quiet) => applyQuiet(items, quiet, Date.parse("2026-12-26T12:00:00Z")).active.map((i) => i.message);
+  const [bedroom] = list("Bedroom 58°, set to 68°");
+  const quiet = [{ key: quietKey(bedroom), name: "Climate: Bedroom 58°, set to 68°", at: "2026-12-26T11:00:00Z", until: null }];
+  assert.deepEqual(left(list("Bedroom 57.5°, set to 68°", "Kitchen 50°, set to 68°"), quiet), ["Kitchen 50°, set to 68°"], "same check, other room");
+  assert.ok(quietKey({ key: "k", words: "x".repeat(400) }).length <= 160, "Home Assistant takes no longer key");
+  // kept by 0.3.0, under the check's name alone
+  const before = [{ ...quiet[0], key: "climate" }];
+  assert.deepEqual(left(list("Bedroom 57.5°, set to 68°", "Kitchen 50°, set to 68°"), before), ["Kitchen 50°, set to 68°"]);
+  assert.equal(applyQuiet(list("Bedroom 57.5°, set to 68°"), before, Date.parse("2026-12-26T12:00:00Z")).quieted[0].quiet.key, "climate", "and it can be shown again");
+});
+
 test("the same alarm stays the same while its number changes", () => {
   const key = (msg) => readAlarms(sensor([item(1, "Garage", { msg })])).items[0].key;
   assert.equal(key("Door open 20 min"), key("Door open 21 min"));
@@ -65,12 +78,14 @@ test("what came and went, and what keeps coming back", () => {
   const eye = item(2, "Eye", { k: "eye" });
   const rows = [at(0, mail)];
   for (let n = 1; n <= 6; n += 1) rows.push(at(n * 10, mail, eye), at(n * 10 + 1, mail));
-  rows.push({ t: 65 * 60000, state: "unavailable", attributes: {} }, at(66, mail), at(70), at(80, item(1, "Door", { k: "door" })));
-  const past = cameAndWent(rows, { now: 90 * 60000 });
+  // a restart: the mail isn't known at first, and half the house is reported missing
+  rows.push({ t: 65 * 60000, state: "unavailable", attributes: {} }, at(66), at(67, item(1, "Power", { k: "power" })), at(68, mail), at(90), at(100, item(1, "Door", { k: "door" })));
+  const past = cameAndWent(rows, { now: 110 * 60000 });
   const get = (key) => past.find((record) => record.key === key);
   assert.deepEqual([get("eye").times, get("eye").stays, get("eye").still], [6, 60000, false]);
   assert.deepEqual([get("mail").times, get("mail").still], [1, false], "there from the start, and cleared once");
   assert.deepEqual([get("door").times, get("door").still], [1, true]);
+  assert.equal(get("power"), undefined, "what a restart makes up isn't news");
 });
 
 test("a part of the house finds its own alarms", () => {
