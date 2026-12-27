@@ -5,6 +5,7 @@
 // p is the priority: 1 alarm, 2 warning, 3 advisory. k names the check behind it, whatever its text says right now.
 
 import { worst } from "../kit/levels.js";
+import { settling } from "./starts.js";
 
 const LEVEL_OF = { 1: "alarm", 2: "warning", 3: "advisory" };
 const WORDS = { alarm: ["alarm", "alarms"], warning: ["warning", "warnings"], advisory: ["advisory", "advisories"] };
@@ -105,32 +106,26 @@ export function itemsFor(items, { page = null, systems = null } = {}) {
   return { items: mine, level: worst(mine.map((item) => item.level)) };
 }
 
-const SETTLES = 10 * 60000;
 /**
  * The rows without those of Home Assistant starting up: for some minutes half the house isn't there yet, and what comes
  * and goes then says nothing. Only how it stood at the end of that counts.
  */
-function settled(rows) {
-  let until = -Infinity;
-  return rows.filter((row, i) => {
-    if (row.state === "unavailable" || row.state === "unknown") {
-      until = row.t + SETTLES;
-      return false;
-    }
-    const next = rows[i + 1];
-    return row.t >= until || !next || next.t >= until;
-  });
+function settled(rows, starts) {
+  const silent = (row) => row.state === "unavailable" || row.state === "unknown";
+  const all = [...starts, ...rows.filter(silent).map((row) => row.t)];
+  const told = rows.filter((row) => !silent(row));
+  return told.filter((row, i) => !settling(row.t, all) || !told[i + 1] || !settling(told[i + 1].t, all));
 }
 
 /**
  * What came and went, from the sensor's own past: [{ key, system, message, icon, entity, view, level, times, last, stays }],
  * the latest first. `times` counts how often it came, `last` is when it last cleared, `stays` how long it lasted at most.
- * rows: [{ t, state, attributes }] oldest first; the ones Home Assistant wrote while starting up say nothing.
+ * rows: [{ t, state, attributes }] oldest first; starts: when Home Assistant started, and what it wrote then says nothing.
  */
-export function cameAndWent(rows, { now = Date.now() } = {}) {
+export function cameAndWent(rows, { now = Date.now(), starts = [] } = {}) {
   const seen = new Map(); // key -> record
   let present = null;
-  for (const row of settled(rows)) {
+  for (const row of settled(rows, starts)) {
     if (!row.attributes || row.attributes.items === undefined) continue;
     const items = new Map(
       listOf(row.attributes.items)

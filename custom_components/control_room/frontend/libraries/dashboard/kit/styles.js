@@ -69,6 +69,7 @@ export const kitStyles = css`
   }
   .head .side {
     flex: 1;
+    min-width: 0;
     display: flex;
     justify-content: flex-end;
     align-items: center;

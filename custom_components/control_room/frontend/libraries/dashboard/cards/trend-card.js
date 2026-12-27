@@ -17,7 +17,7 @@
 // hours. Numbers for every line (now, lowest, highest, average) stand below, so nothing needs a pointer to be read.
 
 import { PackCard, css, html, nothing, svg } from "../kit/card.js";
-import { nearest, niceRange, niceTicks, pieces, timeTicks } from "../kit/chart.js";
+import { nearest, niceRange, niceTicks, pieces, tickDecimals, timeTicks } from "../kit/chart.js";
 import { isAway, items, listed, nameOf } from "../kit/entities.js";
 import { choose, count, entity, form, include, limits, list, one, row, text, yes } from "../kit/form.js";
 import { DAY, HOUR, clock, date, dayStart, isNumeric, money, number, plainNumber, valueText, weekday } from "../kit/format.js";
@@ -157,6 +157,7 @@ export class TrendCard extends PackCard {
     // a limit close to what was measured belongs in the picture; one far away would only squash the line
     const close = drawn.filter(([, v]) => v >= vlo - (vhi - vlo) * 0.8 && v <= vhi + (vhi - vlo) * 0.8);
     const [lo, hi] = niceRange(values, { include: close.map(([, v]) => v) });
+    const ticks = niceTicks(lo, hi, height > 130 ? 4 : 3);
     const x = (t) => inner[0] + ((t - from) / (now - from)) * (inner[1] - inner[0]);
     const y = (v) => TOP + (1 - (v - lo) / (hi - lo)) * (height - TOP - BOTTOM);
     const d = (points) => points.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
@@ -172,7 +173,7 @@ export class TrendCard extends PackCard {
     return svg`<svg class="plot" width=${width} height=${height} role="img" aria-label=${`${lines.map((l) => l.name).join(", ")}: the last ${this._hours} hours`}>
       ${banded ? svg`<rect class="normal-band" x=${inner[0]} width=${inner[1] - inner[0]} y=${bandTop} height=${bandBottom - bandTop}></rect>` : nothing}
       ${shades.map((s) => svg`<rect class="shade" x=${x(s.from)} width=${Math.max(1, x(s.to) - x(s.from))} y=${TOP} height=${height - TOP - BOTTOM}></rect>`)}
-      ${niceTicks(lo, hi, height > 130 ? 4 : 3).map((v) => svg`<line class="grid" x1=${inner[0]} x2=${inner[1]} y1=${y(v)} y2=${y(v)}></line><text class="tick" x=${LEFT - 6} y=${y(v) + 3.5} text-anchor="end">${number(v, this.hass, 2)}</text>`)}
+      ${ticks.map((v) => svg`<line class="grid" x1=${inner[0]} x2=${inner[1]} y1=${y(v)} y2=${y(v)}></line><text class="tick" x=${LEFT - 6} y=${y(v) + 3.5} text-anchor="end">${number(v, this.hass, tickDecimals(ticks))}</text>`)}
       ${timeTicks(from, now, inner[1] - inner[0], this.hass).map(({ t, text: label, strong }) => {
         const px = x(t);
         return svg`<text class="tick ${strong ? "strong" : ""}" x=${px} y=${height - 5} text-anchor=${px < inner[0] + 16 ? "start" : px > inner[1] - 16 ? "end" : "middle"}>${label}</text>`;
@@ -267,7 +268,7 @@ export class TrendCard extends PackCard {
     )}
     ${empty ? html`<div class="note">Home Assistant has kept no numbers for ${lines.length === 1 ? "this" : "these"} yet.</div>` : nothing}
     ${this._figures(lines)}
-    ${shade ? html`<div class="note"><span class="shade-key"></span>${shade.name || nameOf(this.hass, shade.entity)} on</div>` : nothing}`;
+    ${shade ? html`<div class="note"><span class="shade-key"></span>${(shade.name || nameOf(this.hass, shade.entity)).replace(/ on$/i, "")} on</div>` : nothing}`;
   }
 
   /** "December so far 812 kWh ($170), on pace for 930 kWh ($195); November was 905 kWh ($190)" */
@@ -298,6 +299,7 @@ export class TrendCard extends PackCard {
       const whole = isToday ? rows.slice(0, -1) : rows;
       const mean = whole.length ? whole.reduce((sum, r) => sum + r.v, 0) / whole.length : 0;
       const [lo, hi] = niceRange(rows.map((r) => r.v), { zero: true });
+      const ticks = niceTicks(lo, hi, 3);
       const slot = (width - LEFT - 6) / days;
       const bar = Math.min(24, Math.max(3, slot - 3));
       const y = (v) => TOP + (1 - (v - lo) / (hi - lo)) * (height - TOP - BOTTOM);
@@ -313,7 +315,7 @@ export class TrendCard extends PackCard {
       return html`<div class="panel" @pointerleave=${() => (this._at = undefined)}>
           <span class="unit">${this._items.length > 1 ? name : (state?.attributes?.unit_of_measurement ?? "")}</span>
           ${svg`<svg class="plot" width=${width} height=${height} role="img" aria-label=${`${name}, each of the last ${days} days`}>
-            ${niceTicks(lo, hi, 3).map((v) => svg`<line class="grid" x1=${LEFT} x2=${width - 6} y1=${y(v)} y2=${y(v)}></line><text class="tick" x=${LEFT - 6} y=${y(v) + 3.5} text-anchor="end">${number(v, this.hass, 1)}</text>`)}
+            ${ticks.map((v) => svg`<line class="grid" x1=${LEFT} x2=${width - 6} y1=${y(v)} y2=${y(v)}></line><text class="tick" x=${LEFT - 6} y=${y(v) + 3.5} text-anchor="end">${number(v, this.hass, tickDecimals(ticks))}</text>`)}
             ${rows.map((r, i) => svg`<g class="bar ${r === today && isToday ? "partial" : ""} ${seen === r ? "seen" : ""}" tabindex="0" aria-label=${`${date(r.t, this.hass)}: ${valueText(this.hass, state, r.v)}`} @pointerenter=${() => (this._at = i)} @focus=${() => (this._at = i)}>
               <rect class="hit-area" x=${x(i) - slot / 2} y=${TOP} width=${slot} height=${height - TOP - BOTTOM}></rect><path d=${top(r.v, x(i))}></path></g>
               ${(rows.length - 1 - i) % every === 0 ? svg`<text class="tick" x=${x(i)} y=${height - 5} text-anchor="middle">${days > 9 ? date(r.t, this.hass) : weekday(r.t, this.hass)}</text>` : nothing}`)}

@@ -61,6 +61,13 @@ export class HeadingCard extends PackCard {
       .head .title {
         font-size: 1rem;
       }
+      .side .dot {
+        white-space: normal;
+        text-align: start;
+      }
+      .side .dot::before {
+        flex: none;
+      }
     `,
   ];
 }

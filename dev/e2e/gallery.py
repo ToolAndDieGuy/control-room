@@ -45,7 +45,7 @@ BASSINET = [
     {"entity": "sensor.generator_next_exercise", "name": "Generator exercise"},
     {"entity": "sensor.basement_plug_power", "name": "Basement plug"},
     {"entity": "sensor.vent_airflow", "high": 1300},
-    "sensor.last_run", "sensor.nothing_yet",
+    "sensor.last_run", "sensor.nothing_yet", {"entity": "input_text.last_decision", "name": "Last decision"},
 ]
 
 GROUPS: dict[str, list[list[dict[str, Any]]]] = {
@@ -148,7 +148,8 @@ GROUPS: dict[str, list[list[dict[str, Any]]]] = {
         ], facts=["sensor.house_power", {"domain": "light", "state": "on", "name": "lights on"}])],
         [card("recap", alarms="sensor.home_alarms", entities=["cover.garage_door", "lock.front_door", "binary_sensor.kitchen_slider"])],
         [card("heading", title="Hot water", icon="mdi:water-boiler", page="water", facts=[{"entity": "sensor.loop_estimate", "name": "loop"}]),
-         card("heading", title="Homestead", icon="mdi:barn", page="homestead", alarms="sensor.home_alarms", facts=["sensor.outside_temperature"])],
+         card("heading", title="Homestead", icon="mdi:barn", page="homestead", alarms="sensor.home_alarms", facts=["sensor.outside_temperature"]),
+         card("heading", title="Internet and network", icon="mdi:lan", page="infrastructure", alarms="sensor.home_alarms")],
         [card("weather", entity="weather.home", title="Weather", temperature="sensor.outside_temperature", days=6, sun=True, heads_up=[
             {"when": "low", "below": 12, "text": "Hard freeze: check the coop heater", "level": "warning"}, {"when": "snow"}, {"when": "wind", "above": 25},
         ])],

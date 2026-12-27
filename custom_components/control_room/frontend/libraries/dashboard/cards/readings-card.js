@@ -23,6 +23,8 @@ import { ago, ahead, isNumeric, isOffline, isTime, rangeText, span, stateParts, 
 import { hasLimits, judge, normalRange, rank, stateLevel } from "../kit/levels.js";
 import { lowHigh, outlook } from "../models/outlook.js";
 
+const LONG = 24; // letters that fit at the end of a line
+
 export class ReadingsCard extends PackCard {
   static properties = { ...PackCard.properties, _all: { state: true } };
   static defaults = { layout: "cells", hours: 24, graph: true };
@@ -146,6 +148,8 @@ export class ReadingsCard extends PackCard {
   }
 
   _line(read) {
+    const sentence = read.words && !read.offline && String(read.parts.value).length > LONG;
+    if (sentence) return this.row({ icon: read.item.icon, state: read.state, level: read.level, name: read.name, text: html`<span class="says">${read.parts.value}</span> ${read.said}`, press: this._press(read) });
     return this.row({
       icon: read.item.icon,
       state: read.state,
@@ -230,6 +234,10 @@ export class ReadingsCard extends PackCard {
         display: block;
         white-space: normal;
         overflow-wrap: anywhere;
+      }
+      .says {
+        color: var(--primary-text-color);
+        margin-inline-end: 6px;
       }
       .tail {
         display: inline-block; /* a long unit goes to the next line whole */

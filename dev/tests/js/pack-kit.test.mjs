@@ -7,7 +7,7 @@ const { fakeHass } = await import("./fake-home.mjs");
 const levels = await import(`${K}levels.js`);
 const format = await import(`${K}format.js`);
 const { find, heldSince, isAway, listed, personOf, ruleFits, shortName, whoChanged } = await import(`${K}entities.js`);
-const { nearest, niceRange, niceTicks, pieces, timeTicks } = await import(`${K}chart.js`);
+const { nearest, niceRange, niceTicks, pieces, tickDecimals, timeTicks } = await import(`${K}chart.js`);
 const { blocks, inline, mentioned } = await import(`${K}words.js`);
 const { backAndForth, happened } = await import(`${K}happened.js`);
 const { entity, form, fromForm, list, one, text, toForm, typed, yes } = await import(`${K}form.js`);
@@ -118,6 +118,11 @@ test("since when: a restart doesn't start the count again", () => {
   assert.equal(format.silentFor(0, 3 * H), "Not reporting for 3 h");
 });
 
+test("a state without words of its own is written like a word", () => {
+  const say = (state, extra) => format.stateText({ ...us, formatEntityState: (s) => s.state, ...extra }, { state, attributes: {} });
+  assert.deepEqual(["auto", "not_ready", "eth0", "OK", "Utility"].map((s) => say(s)), ["Auto", "Not ready", "eth0", "OK", "Utility"]);
+});
+
 test("a time is said as Home Assistant says it, and so are both ends of a range", () => {
   const hass = { ...us, formatEntityState: (s, value = s.state) => (s.attributes.device_class === "duration" ? `${Math.floor(value)}m ${Math.round((value % 1) * 60)}s` : `${value} °F`) };
   const run = { state: "34.56", attributes: { device_class: "duration", unit_of_measurement: "min" } };
@@ -152,6 +157,7 @@ test("axes have round numbers and clock times", () => {
   assert.deepEqual(niceTicks(62, 71), [62, 64, 66, 68, 70]);
   assert.deepEqual(niceRange([10, 100]), [0, 106], "nearly from zero: from zero");
   assert.deepEqual(niceRange([0, 0, 0], { zero: true }), [0, 1.2], "nothing but zeros still has an axis");
+  assert.deepEqual([[0, 50, 100], [0, 0.5, 1], [0, 0.005, 0.01], [62.5, 65]].map(tickDecimals), [0, 1, 3, 1], "small numbers aren't all rounded to 0.01");
   const [lo, hi] = niceRange([68, 68, 68]);
   assert.ok(lo < 68 && hi > 68 && hi - lo > 1, "a flat line isn't blown up");
   const noon = new Date(2026, 11, 26, 12, 0).getTime();

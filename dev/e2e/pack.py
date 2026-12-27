@@ -125,6 +125,8 @@ AUDIT = """() => {
     if (inner && inner.scrollWidth > inner.clientWidth + 1) out.push(`${card.localName}: wider than its card (${inner.scrollWidth} > ${inner.clientWidth})`);
     if (/undefined|\\bNaN\\b|\\[object|\\bnull\\b/.test(root.textContent.replace(/@\\S+|\\{[^}]*\\}/g, ''))) out.push(`${card.localName}: odd words: ${(root.querySelector('ha-card')?.innerText.match(/.{0,30}(undefined|NaN|\\[object|null).{0,20}/) ?? [''])[0]}`);
   }
+  const wide = document.documentElement.scrollWidth - window.innerWidth;
+  if (wide > 1) out.push(`the page scrolls sideways by ${wide} px`);
   return { out, seen: [...new Set(cards.map((c) => c.localName))] };
 }"""
 
@@ -405,7 +407,7 @@ async def day(p: Pack) -> None:
     situation = p.card("situation")
     text = await p.says(situation)
     check("1 warning" in text and "Alex" in text and "Dad away" in text and "Cloudy" in text, "situation: the house, the people and the weather in one look")
-    check("Laundry 412 W" in text and "Bassinet baseline" in text and "On generator" not in text, "situation: what's going on, with its value where you ask for one")
+    check("Laundry 412 W" in text and "bassinet baseline" in text.lower() and "On generator" not in text, "situation: what's going on, with its value where you ask for one")
     weather = p.card("weather")
     check("Hard freeze: check the coop heater" in await p.says(weather), "weather: your own heads-up, in your words")
 

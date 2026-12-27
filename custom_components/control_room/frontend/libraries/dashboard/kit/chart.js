@@ -13,6 +13,12 @@ export function niceTicks(lo, hi, wanted = 4) {
   return out;
 }
 
+/** As many decimals as these ticks need: 0 for 50, 100; 3 for 0.005, 0.01. */
+export function tickDecimals(ticks) {
+  for (let d = 0; d < 6; d += 1) if (ticks.every((v) => Math.abs(v * 10 ** d - Math.round(v * 10 ** d)) < 1e-6)) return d;
+  return 6;
+}
+
 /** The range of the values with a little air, starting at zero when they nearly do (and always for `zero`). */
 export function niceRange(values, { zero = false, include = [] } = {}) {
   const all = [...values, ...include].filter(Number.isFinite);

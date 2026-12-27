@@ -7,7 +7,7 @@
 //   at_most: 72                       hours it looks back at most
 
 import { PackCard, html, nothing } from "../kit/card.js";
-import { isAway, items, nameOf } from "../kit/entities.js";
+import { isAway, items, nameOf, ownSensor, startsOf } from "../kit/entities.js";
 import { count, entity, form, list, row, text, yes } from "../kit/form.js";
 import { HOUR, ago, long, plural, when } from "../kit/format.js";
 import { happened } from "../kit/happened.js";
@@ -57,6 +57,8 @@ export class RecapCard extends PackCard {
     const hours = Math.min(Number(this.config.at_most) || 72, Math.max(1, Math.ceil((Date.now() - this._from) / HOUR)));
     if (this.config.alarms) this.pull("_rows", "history.items", { entity: this.config.alarms, hours });
     const ids = items(this.config.entities).map((item) => item.entity);
+    const own = ownSensor(this.hass);
+    if (own) ids.push(own);
     if (ids.length) this.pull("_states", "history.states", { entities: ids, hours });
   }
 
@@ -69,7 +71,7 @@ export class RecapCard extends PackCard {
   _lines(from) {
     const lines = [];
     const now = new Set(readAlarms(this.state(this.config.alarms)).items.map((item) => item.key));
-    for (const record of this._rows ? cameAndWent(this._rows) : []) {
+    for (const record of this._rows ? cameAndWent(this._rows, { starts: startsOf(this._states?.[ownSensor(this.hass)]) }) : []) {
       if (!record.times || (record.last ?? 0) < from) continue;
       const still = now.has(record.key);
       lines.push({

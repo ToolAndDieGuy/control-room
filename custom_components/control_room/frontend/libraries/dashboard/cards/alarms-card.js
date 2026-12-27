@@ -16,6 +16,7 @@
 // that stays the same while the text changes; without one, the text itself is used).
 
 import { PackCard, html, nothing } from "../kit/card.js";
+import { ownSensor, startsOf } from "../kit/entities.js";
 import { TO_OPTIONS, usualTo } from "../kit/doing.js";
 import { choose, count, entity, form, list, text, yes } from "../kit/form.js";
 import { HOUR, ago, long, plural, span, when } from "../kit/format.js";
@@ -62,7 +63,10 @@ export class AlarmsCard extends PackCard {
   }
 
   load() {
-    if (this.config.history) this.pull("_rows", "history.items", { entity: this.config.entity, hours: DAY_HOURS });
+    if (!this.config.history) return;
+    this.pull("_rows", "history.items", { entity: this.config.entity, hours: DAY_HOURS });
+    const own = ownSensor(this.hass);
+    if (own) this.pull("_own", "history.states", { entities: [own], hours: DAY_HOURS });
   }
 
   _fixes(item) {
@@ -138,7 +142,7 @@ export class AlarmsCard extends PackCard {
     if (status === "offline") return this.quiet("mdi:help-circle-outline", "Alarm list not reporting", "Problems may not show here right now", "warning");
 
     const { active, quieted } = applyQuiet(items, this.home.quiet);
-    const past = this.config.history && this._rows ? cameAndWent(this._rows) : [];
+    const past = this.config.history && this._rows ? cameAndWent(this._rows, { starts: Object.values(this._own ?? {}).flatMap(startsOf) }) : [];
     const byKey = new Map(past.map((record) => [record.key, record]));
     const gone = past.filter((record) => !record.still && !items.some((item) => item.key === record.key));
     const { shown, hidden } = foldAdvisories(active, this.config.max_advisories, this._more);

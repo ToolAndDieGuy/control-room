@@ -96,7 +96,8 @@ export function stateText(hass, state) {
   if (state.state === "unavailable") return "Not reporting";
   if (state.state === "unknown") return "Unknown";
   if (isTime(state)) return when(Date.parse(state.state), hass);
-  return hass?.formatEntityState?.(state) ?? `${state.state}${state.attributes?.unit_of_measurement ? ` ${state.attributes.unit_of_measurement}` : ""}`;
+  const said = hass?.formatEntityState?.(state) ?? `${state.state}${state.attributes?.unit_of_measurement ? ` ${state.attributes.unit_of_measurement}` : ""}`;
+  return /^[a-z][a-z_ ]*$/.test(said) ? sentence(said.replace(/_/g, " ")) : said; // no words of its own: "not_ready"
 }
 
 /** The same in two parts, for a big number with a small unit: {value, unit}. */

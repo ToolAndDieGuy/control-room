@@ -231,7 +231,7 @@ export class TableCard extends PackCard {
         folded && !all.length
           ? this.row({ icon: "mdi:check-circle-outline", name: "All normal", text: `${total} rows` })
           : html`<div class="scroll">
-              <table>
+              <table class=${columns.length > 3 ? "many" : ""}>
                 <thead>
                   <tr>
                     ${heading("", "", false)}${columns.map((c) => heading(c.name, c.name, isRight(c)))}
@@ -368,6 +368,18 @@ export class TableCard extends PackCard {
       @media (hover: hover) {
         tbody tr:not(.warning):not(.alarm):hover > * {
           background: var(--cell);
+        }
+      }
+      @container (max-width: 560px) {
+        .many th,
+        .many td {
+          padding: 0 5px;
+        }
+        .many .with-bar .share {
+          display: none;
+        }
+        .many .with-bar > span:last-child {
+          min-width: 0;
         }
       }
       @container (max-width: 420px) {

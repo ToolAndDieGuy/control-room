@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from collections.abc import Callable, Iterator
-import contextlib
 from datetime import timedelta
 import hashlib
 import json
@@ -28,7 +27,7 @@ import logging
 import time
 from typing import Any
 
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_LOVELACE_UPDATED, EVENT_STATE_CHANGED, Platform
+from homeassistant.const import EVENT_LOVELACE_UPDATED, EVENT_STATE_CHANGED, Platform
 from homeassistant.core import CoreState, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -40,6 +39,7 @@ from homeassistant.helpers import (
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
@@ -111,21 +111,18 @@ class MaintenanceEngine:
             hass.bus.async_listen(EVENT_LOVELACE_UPDATED, self._lovelace_updated),
             async_track_time_interval(hass, self._periodic, PERIODIC),
         ]
-        if hass.state is CoreState.running:
-            self._unsubs.append(async_call_later(hass, 3, self._became_ready))
-        else:
+        delay = 3 if hass.state is CoreState.running else STARTUP_DELAY
 
-            @callback
-            def _started(_event: Event) -> None:
-                self._unsubs.append(async_call_later(hass, STARTUP_DELAY, self._became_ready))
+        @callback
+        def _started(hass: HomeAssistant) -> None:
+            self._unsubs.append(async_call_later(hass, delay, self._became_ready))
 
-            self._unsubs.append(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _started))
+        self._unsubs.append(async_at_started(hass, _started))
 
     async def async_stop(self) -> None:
         """Stop watching."""
         for unsub in self._unsubs:
-            with contextlib.suppress(ValueError):  # a listen_once that already fired
-                unsub()
+            unsub()
         self._unsubs.clear()
         if self._measuring is not None:
             self._measuring.cancel()

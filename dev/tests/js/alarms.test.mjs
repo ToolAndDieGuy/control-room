@@ -86,6 +86,11 @@ test("what came and went, and what keeps coming back", () => {
   assert.deepEqual([get("mail").times, get("mail").still], [1, false], "there from the start, and cleared once");
   assert.deepEqual([get("door").times, get("door").still], [1, true]);
   assert.equal(get("power"), undefined, "what a restart makes up isn't news");
+  // a list that keeps its last state over a restart: Control Room's own sensor tells when that was
+  const kept = [at(0, mail), at(60, mail, item(2, "Freezer", { k: "freezer" })), at(61, mail), at(70, mail, eye), at(75, mail)];
+  const keys = (starts) => cameAndWent(kept, { now: 90 * 60000, starts }).filter((r) => r.times).map((r) => r.key);
+  assert.deepEqual(keys([]).sort(), ["eye", "freezer"]);
+  assert.deepEqual(keys([59.5 * 60000]), ["eye"], "only what came after it had settled");
 });
 
 test("a part of the house finds its own alarms", () => {

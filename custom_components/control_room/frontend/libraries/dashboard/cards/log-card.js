@@ -11,7 +11,7 @@
 // Tap an entry for its details; a note of your own can be taken off again.
 
 import { PackCard, css, html, nothing } from "../kit/card.js";
-import { domainOf, isAway, listed, nameOf, personOf } from "../kit/entities.js";
+import { domainOf, isAway, listed, nameOf, ownSensor, personOf, startsOf } from "../kit/entities.js";
 import { count, exclude, form, include, list, row, text, yes } from "../kit/form.js";
 import { clock, dayStart, daysAway, date, isOffline, plural, sentence, stateText, weekday } from "../kit/format.js";
 import { backAndForth, happened } from "../kit/happened.js";
@@ -55,7 +55,7 @@ export class LogCard extends PackCard {
     const hours = Number(this.config.hours) || 24;
     if (!ids.length) return;
     this.pull("_events", "history.events", { entities: ids, hours });
-    this.pull("_before", "history.states", { entities: ids, hours });
+    this.pull("_before", "history.states", { entities: [...ids, ownSensor(this.hass)].filter(Boolean), hours });
   }
 
   // something it follows just changed: ask again shortly, instead of at the next minute
@@ -124,7 +124,7 @@ export class LogCard extends PackCard {
     // a card of notes alone shows them all; next to events, only those of the same hours
     const since = items.length ? Date.now() - hours * 3600000 : 0;
     const ready = this._events && (this._before || this._beforeError);
-    const all = entries(items.length && ready ? realChanges(this._events, this._before) : [], this.config.notes ? this.home.journal : [], { since }).filter((entry) => entry.kind !== "event" || !isOffline(this.hass.states[entry.entity]) || entry.state !== null);
+    const all = entries(items.length && ready ? realChanges(this._events, this._before, startsOf(this._before?.[ownSensor(this.hass)])) : [], this.config.notes ? this.home.journal : [], { since }).filter((entry) => entry.kind !== "event" || !isOffline(this.hass.states[entry.entity]) || entry.state !== null);
     const kinds = [...new Set(all.map((entry) => this._kind(entry)))].sort((a, b) => (b === "Notes") - (a === "Notes") || a.localeCompare(b));
     const only = kinds.includes(this._only) ? this._only : null;
     const wanted = only ? all.filter((entry) => this._kind(entry) === only) : all;

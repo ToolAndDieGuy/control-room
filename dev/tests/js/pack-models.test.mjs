@@ -178,6 +178,11 @@ test("log: a restart isn't news, a long silence is", () => {
   assert.deepEqual(realChanges(events, past).map((x) => [Math.round((NOON - x.t) / MIN), x.state, x.back ?? false]), [[60, "off", true], [100, "unavailable", false], [190, "off", false], [200, "on", false]]);
   assert.equal(realChanges(events, {}).length, 6, "without its history, everything is told");
   assert.equal(realChanges([{ t: NOON, entity: "automation.a", state: null }], { "automation.a": past.door }).length, 1);
+  // its backups say "blocked" while Home Assistant starts, which the logbook leaves out, and "idle" again after that
+  const restart = { door: [was(1440, "idle"), was(61, "blocked"), was(60, "idle")] };
+  assert.equal(realChanges([e(60, "idle")], restart).length, 1);
+  assert.equal(realChanges([e(60, "idle")], restart, [NOON - 60.5 * MIN]).length, 0, "back as it was before the start");
+  assert.equal(realChanges([e(60, "failed")], restart, [NOON - 60.5 * MIN]).length, 1, "something else is news");
   assert.deepEqual(realChanges([e(1, "opening"), e(20, "closed"), e(21, "closing")]).map((x) => x.state), ["opening", "closed"], "on its way is only news while it is");
   assert.equal(realChanges([e(5, "unavailable")], { door: [was(1440, "off"), was(5, "unavailable")] }).length, 1, "it's gone right now");
 });

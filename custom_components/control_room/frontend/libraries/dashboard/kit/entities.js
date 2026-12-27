@@ -113,6 +113,12 @@ export const humanize = (id) => {
 };
 export const nameOf = (hass, id, given) => given || hass?.states?.[id]?.attributes?.friendly_name || humanize(id);
 
+/** Control Room's own sensor: silent while Home Assistant starts, so its history tells when that was. */
+export const ownSensor = (hass) => Object.values(hass?.entities ?? {}).find((entry) => entry.platform === "control_room" && entry.entity_id.startsWith("sensor."))?.entity_id ?? null;
+
+/** When Home Assistant started (ms), from that history ([{t, s}]). */
+export const startsOf = (past = []) => past.filter(({ s }) => s === "unavailable" || s === "unknown").map(({ t }) => t);
+
 /** "Kitchen Island light" in the kitchen is "Island light". */
 export function shortName(name, ...prefixes) {
   let out = String(name ?? "");

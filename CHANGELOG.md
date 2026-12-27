@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 (2026-12-27)
+
+- A restart of Home Assistant no longer fills "came and went", "since you last looked" and the log with what was only
+  starting up.
+- On a phone, a long alarm beside a heading takes a second line instead of widening the page.
+- A table with many columns leaves its bars out before it has to scroll sideways.
+- A reading that is a whole sentence goes under its name.
+- States without words of their own are written like a word: "auto" is "Auto", "not_ready" is "Not ready".
+- Charts of very small numbers have as many decimals as they need.
+- Fixed: reloading Control Room wrote an error about an "unknown job listener" in Home Assistant's log.
+- No restart needed for the cards: update, reload Control Room, refresh the page.
+
 ## 0.3.1 (2026-12-27)
 
 What came up while moving a real dashboard to the cards.
