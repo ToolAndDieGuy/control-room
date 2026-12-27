@@ -6,7 +6,7 @@ module and reached only through the coordinator; a module may request only what 
 | Module | Provides (actions) | Requires | Emits | Listens |
 |---|---|---|---|---|
 | `coordinator` (built in) | `system.inspect`, `system.health`, `system.trace` | — | — | — |
-| `ha` (host) | `ha.callWS`, `ha.callService`, `ha.callApi`, `ha.getHass`, `ha.getStates`, `ha.user`, `ha.subscribe`, `ha.subscribeTemplate`, `ha.renderTemplate` | — | `ha.ready` | — |
+| `ha` (host) | `ha.callWS`, `ha.callService`, `ha.callApi`, `ha.getHass`, `ha.getStates`, `ha.user`, `ha.titles`, `ha.subscribe`, `ha.subscribeTemplate`, `ha.renderTemplate`, `ha.waitFor` | — | `ha.ready` | — |
 | `settings` | `settings.get`, `settings.update` | `ha.callWS` | `settings.changed` | — |
 | `dashboard` | `dashboard.target`, `dashboard.list`, `dashboard.load`, `dashboard.tree`, `dashboard.getAt`, `dashboard.find`, `dashboard.save`, `dashboard.patch` | `ha.callWS`, `settings.get`, `backups.create` | `dashboard.saved` | — |
 | `backups` | `backups.list`, `backups.create`, `backups.get`, `backups.delete`, `backups.restore` | `ha.callWS`, `dashboard.save`, `dashboard.target` | `backups.changed` | — |
@@ -15,7 +15,16 @@ module and reached only through the coordinator; a module may request only what 
 | `cards` | `cards.create`, `cards.host`, `cards.editor`, `cards.elements`, `cards.preview`, `cards.catalog`, `cards.availability`, `cards.helpers` | `ha.getHass`, `packs.list`, `packs.ensureLoaded`, `libraries.cards` | — | — |
 | `maintenance` | `maintenance.report`, `maintenance.scan`, `maintenance.checkTemplates`, `maintenance.plan`, `maintenance.applyRenames`, `maintenance.syncParked`, `maintenance.baseline`, `maintenance.planRemoval`, `maintenance.removeEntity`, `maintenance.park`, `maintenance.ignore` | `ha.callWS`, `ha.subscribe`, `dashboard.load`, `dashboard.save`, `settings.get`, `settings.update` | `maintenance.report`, `maintenance.applied` | — |
 | `notify` | `notify.toast`, `notify.confirm` | — | — | — |
-| `nav` | `nav.go`, `nav.current`, `nav.openDashboard`, `nav.openHA` | `dashboard.target` | `nav.changed` | — |
+| `nav` | `nav.go`, `nav.current`, `nav.openDashboard`, `nav.openHA`, `nav.details` | `dashboard.target` | `nav.changed` | — |
+| `control` | `control.run`, `control.call`, `control.many` | `ha.callService`, `ha.getStates`, `ha.waitFor` | `control.result` | — |
+| `history` | `history.trend`, `history.states`, `history.daily`, `history.events`, `history.items` | `ha.callWS` | — | — |
+| `home` | `home.state` | `ha.subscribe` | `home.changed` | — |
+| `alarms` | `alarms.quiet`, `alarms.unquiet` | `ha.callWS` | — | — |
+| `journal` | `journal.add`, `journal.remove` | `ha.callWS` | — | — |
+| `later` | `later.add`, `later.cancel` | `ha.callWS`, `ha.getStates` | — | — |
+| `mine` | `mine.get`, `mine.set` | `ha.callWS` | — | — |
+| `functions` | `functions.pause`, `functions.resume`, `functions.saveVersion`, `functions.useVersion`, `functions.goBack` | `control.call`, `control.run`, `later.add`, `later.cancel`, `home.state` | — | — |
+| `updates` | `updates.install`, `updates.skip`, `updates.offer`, `updates.waiting`, `updates.restart` | `ha.callWS`, `ha.callService`, `ha.getStates`, `control.run`, `control.call` | — | — |
 
 ## Descriptions
 
@@ -29,10 +38,51 @@ module and reached only through the coordinator; a module may request only what 
 - **maintenance**: The maintenance report (live) and its fixes: renames, parked tiles, baseline.
 - **notify**: Toasts (Home Assistant's own) and confirmation dialogs.
 - **nav**: Navigation inside the Center, to the dashboard, and to any Home Assistant page.
+- **control**: Commands with feedback: sends an action and watches the entity until it has really happened.
+- **history**: The past, asked for sparingly: numbers, states, daily figures and the logbook, gathered, cached and shared.
+- **home**: What the cards share across the home, live: quieted alarms, the operator log and timed actions.
+- **alarms**: Quiets an alarm on the dashboard (everywhere, for a while or until it clears) and shows it again.
+- **journal**: The operator log: adds and removes notes and jobs logged as done.
+- **later**: Timed actions run by Home Assistant itself: off in 30 minutes, resume at 7 AM.
+- **mine**: Small things remembered for the person looking, on all their devices: their last visit, what's folded.
+- **functions**: Works the Functions Board's functions: pause for a while, resume, save or choose a version, go back.
+- **updates**: Installs an update (with a backup first), skips one or offers it again, and says what waits for a restart.
 
-## The built-in card library (`core`)
+## The built-in card library `core`
 
 Permissions: `maintenance.scan`, `nav.go`, `notify.toast`, `notify.confirm`, `ha.subscribeTemplate`, `cards.create`
 
 - `custom:cr-maintenance-card`: What on the dashboard needs a decision, with a way straight to it for administrators.
 - `custom:cr-level-frame`: Wraps any card and marks it blue, amber or red (advisory, warning, alarm) from a template or an entity; grey (normal) shows nothing.
+
+## The built-in card library `dashboard`
+
+Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.details`, `control.run`, `control.call`, `control.many`, `history.trend`, `history.states`, `history.daily`, `history.events`, `history.items`, `home.state`, `alarms.quiet`, `alarms.unquiet`, `journal.add`, `journal.remove`, `later.add`, `later.cancel`, `mine.get`, `mine.set`, `functions.pause`, `functions.resume`, `functions.saveVersion`, `functions.useVersion`, `functions.goBack`, `maintenance.park`, `updates.install`, `updates.skip`, `updates.offer`, `updates.waiting`, `updates.restart`
+
+- `custom:cr-situation`: The top of the page: the time, how the house is in one line, the weather, who's home and what's running.
+- `custom:cr-recap`: What came and went since you were last here: alarms, doors, jobs done, notes. Hides itself when there's nothing.
+- `custom:cr-alarms`: Every alarm, worst first, with the button that fixes it. Hold one to quiet it; what came and went is kept underneath.
+- `custom:cr-systems`: One cell for each part of the house: what it's doing, and whatever is wrong with it.
+- `custom:cr-heading`: A section's title that knows how its section is.
+- `custom:cr-controls`: Buttons that say whether it worked. Hold one for a timer, brightness, or who switched it last.
+- `custom:cr-on-now`: Everything that's on, room by room: since when, by whom, and one tap to end it.
+- `custom:cr-room`: A whole room on one card, found from its area: climate, lights, doors and the rest.
+- `custom:cr-entry`: Doors, locks and the garage in one place, with a checked “lock up”.
+- `custom:cr-climate`: Thermostats with when they'll reach their target and how long they've run.
+- `custom:cr-weather`: The days ahead on one scale, and what to know in time, in your own words if you like.
+- `custom:cr-readings`: Numbers with their normal range, where they're heading and when they'd pass a limit.
+- `custom:cr-trend`: Graphs with limits drawn in, the period before behind them, and the numbers written out. Or bars for each day.
+- `custom:cr-runtime`: Every start and stop over the day, with how often and how long in words.
+- `custom:cr-table`: A table that needs no template: rows by rule, bars, shares, costs, changes and totals. Tap a heading to sort.
+- `custom:cr-flow`: Steps in a line, moving where something flows: the grid to the house, the burner to the tap.
+- `custom:cr-machine`: Freezers, pumps and the like: running or not, whether that's usual, and their alarm's button.
+- `custom:cr-settings`: Helpers and automations to adjust, checked when set, with a way back to the usual value.
+- `custom:cr-next`: Schedules, timers, dates and calendars in one order, with everything put on a timer from a card.
+- `custom:cr-upkeep`: Jobs that come round: when each is due, who did it last, and one button that does all of “done”.
+- `custom:cr-batteries`: The ones to change first, and about how long the others have left.
+- `custom:cr-health`: Devices that went quiet and for how long; reload them or put them away from here.
+- `custom:cr-updates`: What can be updated, installed with a backup first; what you skipped, and what waits for a restart.
+- `custom:cr-chain`: What depends on what: where to start when several things fail at once.
+- `custom:cr-functions`: Your Functions Board: how each function stands, pausing one for a while, and its versions.
+- `custom:cr-log`: What happened, in words, together with notes and jobs done. Something that keeps flipping is one line.
+- `custom:cr-note`: Words that fold away, and stay folded for you. Live values need no template.

@@ -3,8 +3,8 @@
 ## Two kinds of cards
 
 - **Control Room card libraries** are built on the Control Room SDK. Their cards talk to Control Room through the
-  coordinator, with the permissions their manifest declares. One ships built in (**core**). Yours live in
-  `/config/control_room/libraries/<folder>/` and survive updates.
+  coordinator, with the permissions their manifest declares. Two ship built in and update with Control Room: **core**,
+  and the **dashboard** cards. Yours live in `/config/control_room/libraries/<folder>/` and survive updates.
 - **Card packs** are any third-party cards: Mushroom, auto-entities, button-card, and so on. Control Room finds them
   from your dashboard resources (whichever way they were installed). As an administrator on 2026.11+ it also matches
   them with your Marketplace installs for versions and updates. A library card can hold any pack card.
@@ -70,7 +70,11 @@ Lit is re-exported from the SDK, so libraries need no build step and no copy of 
 | Action | Use |
 |---|---|
 | `ha.subscribeTemplate` | live templates (`watchTemplate`) |
-| `ha.callService` | run a Home Assistant action |
+| `control.run`, `control.call` | run an action and hear whether it really happened (`done`, `no_response`, `failed`) |
+| `ha.callService` | run a Home Assistant action without watching it |
+| `history.trend`, `history.states`, `history.daily` | the past, gathered into few questions and kept for a while |
+| `later.add`, `later.cancel` | do something at a set time; Home Assistant itself runs it |
+| `home.state` with the event `home.changed` | quieted alarms, the log and timed actions, live |
 | `cards.create` | make any card (a pack's, Home Assistant's) to hold inside yours |
 | `notify.toast`, `notify.confirm` | tell or ask the person (confirm supports press-and-hold) |
 | `nav.go`, `nav.openDashboard` | open a Center page or a dashboard view |
@@ -129,6 +133,22 @@ card:
 ```
 
 The frame takes the inner card's grid size, so it drops into a sections layout like the card it holds.
+
+## The dashboard library
+
+The cards made for the Control Room dashboard itself (`frontend/libraries/dashboard`): alarms, controls, readings,
+graphs, upkeep and the rest, 27 in all. [DASHBOARD-CARDS.md](DASHBOARD-CARDS.md) shows each one with an example.
+
+It's an ordinary library, so it's also the best one to learn from:
+
+| Folder | Holds |
+|---|---|
+| `cards/` | one file a card, with its explanation and example at the top (the docs are written from it) |
+| `kit/` | what they share: the look, tap and hold, limits, words for times and numbers, finding entities, form fields |
+| `models/` | what they work out (forecasts, usual behaviour, a battery's pace), without any page, so it's tested alone |
+
+`kit/card.js` is the base class. It draws again only when an entity the card really read has changed, loads the past
+while the card is in sight, and gives every command its "Turning off…" and "Didn't respond".
 
 ## Card packs in the Center
 

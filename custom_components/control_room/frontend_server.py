@@ -9,7 +9,9 @@
   Added to every frontend page (`add_extra_js_url`), it starts the runtime and loads the enabled card libraries.
   Enabling a library or updating the integration only needs a browser refresh. It's under /api/ because Home
   Assistant's service worker fetches /api/ from the network and hands out every other same-origin file from its cache
-  first.
+  first. It names every file those need up front (`modulepreload`), so a browser asks for them at once instead of
+  finding them one import after another, and each has a gzipped copy beside it: a phone's first load after an update
+  is a fraction of the wait.
 - `/control_room/sdk.js`: generated, never cached; re-exports the current SDK, so libraries import one stable address.
 - `/control_room/lib/<id>/<digest>/<path>`: files of the libraries in /config/control_room/libraries/, served only
   from the index made when they were scanned (nothing else on disk can be reached through it).
@@ -20,9 +22,11 @@ the logged-in person's own Home Assistant rights.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from pathlib import Path
+import posixpath
 import re
 import shutil
 
@@ -49,14 +53,41 @@ FRONTEND_DIR = Path(__file__).parent / "frontend"
 IMMUTABLE = "public, max-age=31536000, immutable"
 NO_STORE = "no-store"
 DIGEST = re.compile(r"^[0-9a-f]{10}$")
+ZIPPED = {".js", ".json", ".css"}  # a phone gets these gzipped (aiohttp serves the .gz beside a file by itself)
+IMPORTED = re.compile(r"""^\s*(?:import|export)\b[^;'"]*['"](\.{1,2}/[^'"]+)['"]""", re.M)
 
 
-def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path, list[tuple[str, Path]]]:
+def import_graph(files: dict[str, bytes]) -> dict[str, list[str]]:
+    """What each module imports from the others."""
+    return {
+        rel: [
+            found
+            for target in IMPORTED.findall(body.decode())
+            if (found := posixpath.normpath(posixpath.join(posixpath.dirname(rel), target))) in files
+        ]
+        for rel, body in files.items()
+        if rel.endswith(".js")
+    }
+
+
+def needed(graph: dict[str, list[str]], entries: list[str]) -> list[str]:
+    """Every file these modules load, themselves first."""
+    out: dict[str, None] = {}
+    queue = [entry for entry in entries if entry in graph]
+    while queue:
+        rel = queue.pop(0)
+        if rel not in out:
+            out[rel] = None
+            queue += graph.get(rel, [])
+    return list(out)
+
+
+def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path, list[tuple[str, Path]], dict[str, list[str]]]:
     """Copy frontend/ into the cache folder under its content digest (whole or not at all).
 
-    Returns the digest, its folder, and the copies of the last KEEP_PREVIOUS_FRONTENDS other versions (newest first),
-    which stay so pages still asking for them get whole earlier versions. Older copies and leftovers are dropped;
-    `keep` (the digests this run already serves) is never touched.
+    Returns the digest, its folder, the copies of the last KEEP_PREVIOUS_FRONTENDS other versions (newest first),
+    which stay so pages still asking for them get whole earlier versions, and what each module imports. Older copies and
+    leftovers are dropped; `keep` (the digests this run already serves) is never touched.
     """
     cache.mkdir(parents=True, exist_ok=True)
     digest_of = hashlib.sha256()
@@ -73,6 +104,8 @@ def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path, list[tuple[str, P
         for rel, body in files.items():
             (part / rel).parent.mkdir(parents=True, exist_ok=True)
             (part / rel).write_bytes(body)
+            if Path(rel).suffix in ZIPPED:
+                (part / f"{rel}.gz").write_bytes(gzip.compress(body, 9, mtime=0))
         part.replace(dest)
     current = keep | {digest}
     earlier: list[Path] = []
@@ -88,7 +121,7 @@ def _snapshot(cache: Path, keep: set[str]) -> tuple[str, Path, list[tuple[str, P
     earlier.sort(key=lambda p: p.stat().st_mtime, reverse=True)
     for old in earlier[KEEP_PREVIOUS_FRONTENDS:]:
         shutil.rmtree(old, ignore_errors=True)
-    return digest, dest, [(p.name, p) for p in earlier[:KEEP_PREVIOUS_FRONTENDS]]
+    return digest, dest, [(p.name, p) for p in earlier[:KEEP_PREVIOUS_FRONTENDS]], import_graph(files)
 
 
 class FrontendServer:
@@ -98,6 +131,7 @@ class FrontendServer:
         self.hass = hass
         self.digest = ""
         self.root = FRONTEND_DIR
+        self.graph: dict[str, list[str]] = {}
 
     @property
     def base(self) -> str:
@@ -108,7 +142,7 @@ class FrontendServer:
         """Make the snapshot, serve it, and register the views once per run."""
         served = self.hass.data.setdefault(SERVED_KEY, set())
         cache = Path(self.hass.config.cache_path(DOMAIN))
-        self.digest, self.root, earlier = await self.hass.async_add_executor_job(_snapshot, cache, set(served))
+        self.digest, self.root, earlier, self.graph = await self.hass.async_add_executor_job(_snapshot, cache, set(served))
         new = [(digest, root) for digest, root in [(self.digest, self.root), *earlier] if digest not in served]
         if new:
             await self.hass.http.async_register_static_paths(
@@ -124,6 +158,8 @@ class FrontendServer:
 
 def render_loader(data: ControlRoomData) -> str:
     """The loader module for this moment's settings and libraries."""
+    entries = [f"libraries/{lib.folder}/{lib.entry}" for lib in data.libraries.enabled() if lib.source == "builtin"]
+    files = needed(data.server.graph, [RUNTIME_FILE, *entries])
     info = {
         "version": data.version,
         "digest": data.server.digest,
@@ -137,6 +173,11 @@ def render_loader(data: ControlRoomData) -> str:
     return (
         f"// Control Room {data.version}: loader, generated on every request (never cached)\n"
         f"const info = {json.dumps(info, ensure_ascii=False)};\n"
+        f"const files = {json.dumps(files)};\n"
+        "for (const file of files) {\n"
+        '  const link = Object.assign(document.createElement("link"), { rel: "modulepreload", href: `${info.base}/${file}` });\n'
+        "  document.head.append(link);\n"
+        "}\n"
         f'import(info.base + "/{RUNTIME_FILE}")\n'
         "  .then((runtime) => runtime.boot(info))\n"
         '  .catch((err) => console.error("[control-room] the runtime did not load", err));\n'

@@ -11,7 +11,7 @@ export default defineModule({
   id: "nav",
   kind: "service",
   description: "Navigation inside the Center, to the dashboard, and to any Home Assistant page.",
-  provides: ["nav.go", "nav.current", "nav.openDashboard", "nav.openHA"],
+  provides: ["nav.go", "nav.current", "nav.openDashboard", "nav.openHA", "nav.details"],
   requires: ["dashboard.target"],
   emits: ["nav.changed"],
   create(ctx) {
@@ -45,6 +45,13 @@ export default defineModule({
           const url = await ctx.request("dashboard.target", { urlPath });
           go(`/${url}${view !== undefined && view !== null ? `/${view}` : ""}`);
           return current();
+        },
+        "nav.details": ({ entity, view } = {}) => {
+          if (typeof entity !== "string" || !entity.includes(".")) throw new CRError(ERR.INVALID, "nav.details needs an entity");
+          document
+            .querySelector("home-assistant")
+            ?.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: entity, ...(view ? { view } : {}) }, bubbles: true, composed: true }));
+          return { entity };
         },
         "nav.openHA": ({ path } = {}) => {
           if (typeof path !== "string" || !path.startsWith("/")) throw new CRError(ERR.INVALID, "nav.openHA needs a path starting with /");

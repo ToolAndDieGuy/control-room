@@ -43,9 +43,11 @@ BACKUPS_DIR: Final = "backups"
 
 STORE_SETTINGS: Final = f"{DOMAIN}.settings"
 STORE_MAINTENANCE: Final = f"{DOMAIN}.maintenance"
+STORE_HOME: Final = f"{DOMAIN}.home"
 
 SIGNAL_REPORT: Final = f"{DOMAIN}_report"
 SIGNAL_SETTINGS: Final = f"{DOMAIN}_settings"
+SIGNAL_HOME: Final = f"{DOMAIN}_home"
 
 # Maintenance timing
 SCAN_COOLDOWN: Final = 10.0  # seconds: registry changes come in bursts
@@ -56,3 +58,12 @@ TEMPLATE_BUDGET: Final = 30.0  # seconds of rendering per template check, at mos
 HISTORY_KEEP: Final = 30
 
 PARKED_STATES: Final = ("unavailable", "unknown")
+
+# What the cards remember for the home
+JOURNAL_KEEP: Final = 1000  # log entries kept
+JOURNAL_SEND: Final = 300  # the newest of them, sent to the cards
+QUIET_KEEP: Final = 200
+QUIET_FORGET: Final = 60  # days an alarm quieted "until it clears" is remembered
+LATER_KEEP: Final = 100  # timed actions waiting at once
+LATER_DAYS: Final = 31  # how far ahead one may be
+CATCH_UP_HOURS: Final = 12  # how late one may still run after a restart

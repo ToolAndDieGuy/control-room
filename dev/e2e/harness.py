@@ -40,7 +40,7 @@ def http(method: str, path: str, body: dict | None = None, token: str | None = N
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=120) as resp:
         text = resp.read().decode()
     return json.loads(text) if text else {}
 
@@ -105,12 +105,16 @@ async def seed(page: Page, access: str) -> None:
         return r.get("result")
 
     http("POST", "/api/config/config_entries/flow", {"handler": "cr_test_devices", "show_advanced_options": False}, access)
+    http("POST", "/api/config/config_entries/flow", {"handler": "cr_test_home", "show_advanced_options": False}, access)
+    http("POST", "/api/services/cr_test_home/seed", {}, access)
     dash = {"url_path": "control-room", "title": "Control Room", "icon": "mdi:monitor-dashboard", "mode": "storage"}
     await must({"type": "lovelace/dashboards/create", **dash, "require_admin": False, "show_in_sidebar": True}, "dashboard created")
     await must({"type": "lovelace/config/save", "url_path": "control-room", "config": fixture.dashboard()}, "dashboard saved")
     for url in ("/local/community/fake-pack/fake-pack.js", "/local/community/lovelace-mushroom/mushroom.js"):
         await must({"type": "lovelace/resources/create", "res_type": "module", "url": url}, f"resource {url}")
-    await must({"type": "config/label_registry/create", "name": "Parked", "icon": "mdi:sleep"}, "label Parked")
+    labels = await must({"type": "config/label_registry/list"}, "labels")
+    if not any(label["label_id"] == "parked" for label in labels):  # the test house may have made it
+        await must({"type": "config/label_registry/create", "name": "Parked", "icon": "mdi:sleep"}, "label Parked")
     await must(
         {"type": "config/entity_registry/update", "entity_id": "switch.christmas_lights", "labels": ["parked"]}, "Christmas lights put away"
     )
@@ -147,7 +151,7 @@ def login() -> dict:
 
 
 @asynccontextmanager
-async def home(width: int = 1440, height: int = 1000, scheme: str = "dark"):
+async def home(width: int = 1440, height: int = 1000, scheme: str = "dark", scale: int = 1):
     """(page, errors, access token): a signed-in Chrome page on the test Home Assistant, seeded the first time."""
     tokens = login()
     stored = {
@@ -162,7 +166,7 @@ async def home(width: int = 1440, height: int = 1000, scheme: str = "dark"):
     errors: list[str] = []
     async with async_playwright() as p:
         browser = await p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-        context = await browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme)
+        context = await browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme, device_scale_factor=scale)
         await context.add_init_script(f"window.localStorage.setItem('hassTokens', JSON.stringify({json.dumps(stored)}));")
         page = await context.new_page()
         page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)

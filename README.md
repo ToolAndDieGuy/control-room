@@ -18,9 +18,14 @@ editor keeps working. Control Room adds:
 - **`sensor.control_room_maintenance`**, kept current without opening anything. Its state is the drift count; the
   details are in its attributes.
 - **Actions** for automations: `control_room.scan` and `control_room.backup_dashboard`.
-- **Card libraries:** a card SDK so you can build your own cards that work on any dashboard, plus two built-in
-  cards: `cr-maintenance-card` and `cr-level-frame`. The level frame gives any card, Mushroom's included, ISA-101
-  colours.
+- **27 cards made for the dashboard**, in one calm style. They find their own entities, check that a command really
+  worked, know what's normal, and need no templates: alarms you can quiet, a checked "lock up", readings that say when
+  they'll pass a limit, upkeep, batteries with the weeks they have left, and more. See
+  [the dashboard cards](docs/DASHBOARD-CARDS.md).
+- **Card libraries:** a card SDK so you can build your own cards that work on any dashboard. The built-in core library
+  has `cr-maintenance-card` and `cr-level-frame`, which gives any card, Mushroom's included, ISA-101 colours.
+
+![Some of the cards, in a made-up house](docs/images/cards.png)
 
 Every change the Center makes to the dashboard is checked against what's there now, backed up first, saved
 through Home Assistant's own dashboard API, and offered back with **Undo**.
@@ -57,7 +62,7 @@ The new check runs alongside any self-check you already have and never edits it.
 
 All of the frontend is ES modules with no build step. Each kind of action belongs to one **service** (Home
 Assistant's connection, the dashboard, backups, settings, libraries, packs, cards, maintenance, notifications,
-navigation). Services, pages and card libraries never call each other. Everything goes through one **coordinator**,
+navigation, control, history, timed actions and so on). Services, pages and card libraries never call each other. Everything goes through one **coordinator**,
 which:
 
 - checks each module's contract (the actions it provides and requires, and the events it emits and listens to);
@@ -68,18 +73,21 @@ A test fails the build if any module imports another. Details are in [docs/ARCHI
 and every action is listed in [docs/ACTIONS.md](docs/ACTIONS.md).
 
 - [The maintenance utility](docs/MAINTENANCE.md)
+- [The dashboard cards](docs/DASHBOARD-CARDS.md)
 - [Card libraries and card packs](docs/CARD-LIBRARIES.md)
 - [Library template](examples/library-template)
 
 ## What it changes, and privacy
 
-- **Its own files:** `.storage/control_room.settings`, `.storage/control_room.maintenance`, dashboard backups in
+- **Its own files:** `.storage/control_room.settings`, `.storage/control_room.maintenance`, `.storage/control_room.home`
+  (quieted alarms, the log and timed actions), dashboard backups in
   `/config/control_room/backups/`, and your libraries in `/config/control_room/libraries/`. All of them are in Home
   Assistant's backups.
 - **The managed dashboard:** only when you apply something in the Center, and always after a backup.
 - **Network:** none. Nothing leaves Home Assistant.
-- **Access:** the Center and every command except `control_room/info` are for administrators. The maintenance card
-  shows other users the counts only.
+- **Access:** the Center and everything that changes the dashboard are for administrators. The dashboard's cards are for
+  everyone who can log in: anyone may quiet an alarm, write in the log or set a timer, and a timed action runs with that
+  person's own rights.
 
 ## Development
 

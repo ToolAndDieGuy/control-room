@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (2026-12-27)
+
+- **27 cards made for the Control Room dashboard**, in one calm style: grey is normal, colour always means something.
+  [Each one with an example](docs/DASHBOARD-CARDS.md).
+  - *See:* situation, since you last looked, alarms, systems, section heading, readings, trend, when it ran, table, flow,
+    machines, weather, dependency chain.
+  - *Do:* controls, on right now, room, doors and locks, climate, settings, functions.
+  - *Look after:* upkeep, batteries, not reporting, updates, coming up, log, note.
+- They find their own entities by rule, so a new light or battery is there by itself, and they need no templates.
+- **Buttons that tell the truth:** a command is watched until it has really happened. If a device doesn't listen, its line
+  says "Didn't respond" and a tap tries again.
+- **Timed actions** ("off in 30 minutes", "pause until 7 AM") run in Home Assistant itself, also after a restart.
+- **Alarms can be quieted** on every screen at once, until they clear or for a while, and what came and went in the last
+  day is kept. Alerts Home Assistant sends still go out.
+- An **operator log:** notes from anyone in the house, and jobs logged as done.
+- Every card has a settings form, on the Board and in Home Assistant's own editor. The Board offers readings, buttons and
+  trends where they fit.
+- Putting a device away now takes all of its entities along in one go.
+- The check for missing entities also reads the new cards.
+- **Restart Home Assistant once** after installing this version.
+
 ## 0.2.1 (2026-12-24)
 
 - **Cards that can freeze Home Assistant are found and reported.** A big template that names many entities renders again,

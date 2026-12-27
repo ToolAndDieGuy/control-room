@@ -14,8 +14,14 @@ const ICONS = {
   vacuum: "mdi:robot-vacuum",
 };
 const domainOf = (id) => String(id).split(".")[0];
+const SWITCHED = new Set([...ON_OFF, "climate", "cover", "lock", "media_player", "scene", "script", "button", "input_button", "vacuum", "valve"]);
+SWITCHED.delete("binary_sensor");
 const isNumber = (state) => state !== undefined && state?.state !== "" && Number.isFinite(Number(state?.state));
 
+const inOne = (type) => (ids) => [{ type, entities: ids.map((entity) => ({ entity })), grid_options: { columns: "full" } }];
+const numbers = (ids, states) => ids.length > 0 && ids.every((id) => isNumber(states[id]));
+
+// needs: the card element it's made of (offered once that's loaded); fits: whether it makes sense for these entities
 export const RECIPES = Object.freeze([
   {
     id: "tile",
@@ -23,6 +29,33 @@ export const RECIPES = Object.freeze([
     icon: "mdi:card-outline",
     hint: "One small tile each. The usual choice.",
     build: (ids) => ids.map((entity) => ({ type: "tile", entity, grid_options: { columns: 6 } })),
+  },
+  {
+    id: "readings",
+    name: "Readings",
+    icon: "mdi:gauge",
+    hint: "Numbers with their last day, their normal range and where they're heading. One card.",
+    needs: "cr-readings",
+    fits: numbers,
+    build: inOne("custom:cr-readings"),
+  },
+  {
+    id: "controls",
+    name: "Buttons",
+    icon: "mdi:gesture-tap-button",
+    hint: "Switch things, see that it worked, or set them to go off later. One card.",
+    needs: "cr-controls",
+    fits: (ids) => ids.length > 0 && ids.every((id) => SWITCHED.has(domainOf(id))),
+    build: inOne("custom:cr-controls"),
+  },
+  {
+    id: "trend",
+    name: "Trend",
+    icon: "mdi:chart-bell-curve-cumulative",
+    hint: "A graph with its numbers written out, and the day before behind it if you like.",
+    needs: "cr-trend",
+    fits: numbers,
+    build: inOne("custom:cr-trend"),
   },
   {
     id: "mushroom",
@@ -62,6 +95,9 @@ export const RECIPES = Object.freeze([
 
 export const TEXT_CARD = Object.freeze({ type: "markdown", content: "#### Title\n\nYour text", grid_options: { columns: "full" } });
 export const HEADING_CARD = Object.freeze({ type: "heading", heading: "New heading", heading_style: "title" });
+
+/** The looks to offer for these entities. ready: {element: is it loaded}. */
+export const looksFor = (ids, states = {}, ready = {}) => RECIPES.filter((r) => (!r.needs || ready[r.needs]) && (!r.fits || r.fits(ids, states)));
 
 /** The recipe that usually fits these entities. */
 export function defaultRecipe(ids, states = {}) {

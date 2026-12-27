@@ -1,0 +1,11 @@
+{
+  "domain": "cr_test_home",
+  "name": "Control Room test home",
+  "after_dependencies": ["recorder"],
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/ToolAndDieGuy/control-room",
+  "integration_type": "hub",
+  "iot_class": "calculated",
+  "version": "1.0.0"
+}

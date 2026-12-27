@@ -22,11 +22,15 @@ flowchart LR
     C --- CA[cards]
     C --- N[notify]
     C --- NV[nav]
+    C --- CT[control, later,<br/>functions, updates]
+    C --- HI[history]
+    C --- HO[home, alarms,<br/>journal, mine]
     C --- UI[Center shell + pages]
     C --- LIB[card libraries<br/>core, yours]
   end
   HA <-->|websocket| CORE[(Home Assistant)]
   CORE --- E[maintenance engine<br/>sensor.control_room_maintenance]
+  CORE --- MEM[home memory<br/>quieted alarms, log, timed actions]
 ```
 
 ## The coordinator
@@ -119,6 +123,9 @@ do this. The `ha` service is the only one that keeps it.
   so an update never mixes old and new modules, even before a restart. The copies of the last two earlier versions
   stay served too: a page that gets the previous SDK from the service worker's cache once after an update still gets
   a whole earlier version.
+- The loader names every file the runtime and the built-in card libraries import (`modulepreload`), so a browser asks
+  for them together instead of finding them one import after another, and each has a gzipped copy beside it. That more
+  than halves the first load after an update.
 - Your libraries in `/config/control_room/libraries/<folder>/` are served from
   `/control_room/lib/<id>/<digest>/...`, only from the index made when they were scanned. Nothing else on disk is
   reachable, and only listed file types are served.
@@ -157,6 +164,23 @@ The thinking is in pure, tested helpers: `core/queue.js` turns the maintenance r
 `core/edits.js` turns a move, insert or removal into edit operations, `core/recipes.js` builds a new device's cards,
 and `core/describe.js` puts everything in words ("Homestead › Brooder", never `views.3.sections.1`).
 
+## The dashboard cards
+
+The cards in `frontend/libraries/dashboard` are a library like any other: they reach everything through the coordinator,
+with the permissions in their `library.json`. What they need is done by services of its own:
+
+| Service | Does |
+|---|---|
+| `control` | sends a command, then watches the entity until it has really happened: `done`, `no_response`, `unfinished` or `failed`. `core/commands.js` knows what each kind of entity needs and how it shows that it worked. |
+| `history` | the past for every card on the page. What they ask within 40 ms goes out as one question, answers are kept for one to thirty minutes, and numbers come from the statistics, not the full history. |
+| `later` | timed actions. The integration keeps and runs them (`home/later.py`), with the rights of the person who asked. |
+| `home` | one live subscription to what the cards share (`home/memory.py`), which `alarms` (quieting), `journal` (the log) and `later` write |
+| `mine` | what one person's dashboard remembers, kept with their login: their last visit, what they folded |
+| `functions`, `updates` | the Functions Board's functions; updates, and what waits for a restart |
+
+A card draws again only when an entity it read has changed. On a page of nine cards in a house of 4,000 entities, a
+change that concerns none of them costs less than a tenth of a millisecond on top of Home Assistant's own work.
+
 ## Backend modules
 
 | File | Role |
@@ -171,6 +195,9 @@ and `core/describe.js` puts everything in words ("Homestead › Brooder", never 
 | `frontend_server.py` | versioned static files, the loader, the SDK address, library files |
 | `backups.py` | dashboard backups on disk |
 | `websocket_api.py` | `control_room/*` commands (administrators only, apart from `info`) |
+| `home/memory.py` | what the cards share: quieted alarms, the operator log and timed actions (`.storage/control_room.home`) |
+| `home/later.py` | runs the timed actions, also after a restart |
+| `websocket_home.py` | `control_room/home`, `quiet`, `journal` and `later` commands, for everyone who can log in |
 | `services.py` | the actions `control_room.scan` and `control_room.backup_dashboard` |
 | `sensor.py` | `sensor.control_room_maintenance` |
 
@@ -197,8 +224,6 @@ and `core/describe.js` puts everything in words ("Homestead › Brooder", never 
 - **Repairs:** missing references and new devices as Home Assistant repair issues, with fix flows.
 - **Alarm engine:** the dashboard's own checks (`cr_alarms()` today) as a Python coordinator that writes
   `sensor.control_room_alarms`, bounded and tested.
-- **Layer chain card:** the L0–L7 header as a library card fed by the layer templates, instead of one string pasted
-  in three places.
-- **Card editors:** visual editors for the core cards (they use the YAML editor today).
+- **Card editors:** visual editors for the two core cards (they use the YAML editor today).
 - **Strategy renderer:** an optional module that generates views from "system packs" (the 2026-12-05 plan). It fits
   as one more service behind the same coordinator.

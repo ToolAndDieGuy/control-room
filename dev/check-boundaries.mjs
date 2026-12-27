@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(process.argv[2] ?? join(here, "../custom_components/control_room/frontend"));
 
-const CORE_HELPERS = /^\.\.\/core\/(contracts|util|transforms|describe|edits|queue|recipes|tokens|dialog)\.js$/;
+const CORE_HELPERS = /^\.\.\/core\/(contracts|util|transforms|describe|edits|queue|recipes|tokens|dialog|commands)\.js$/;
 const RULES = [
   { area: /^vendor\//, skip: true },
   { area: /^core\/runtime\.js$/, may: [/^\.\/(coordinator|contracts|tokens)\.js$/, /^\.\.\/services\/[a-z-]+\.js$/] },

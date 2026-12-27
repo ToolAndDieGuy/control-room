@@ -12,6 +12,7 @@ from .const import DOMAIN
 if TYPE_CHECKING:
     from .backups import Backups
     from .frontend_server import FrontendServer
+    from .home import HomeMemory, Later
     from .libraries import LibraryRegistry
     from .maintenance import MaintenanceEngine
     from .store import ControlRoomStore
@@ -28,6 +29,8 @@ class ControlRoomData:
     libraries: LibraryRegistry
     backups: Backups
     engine: MaintenanceEngine
+    home: HomeMemory
+    later: Later
 
 
 DATA_KEY: HassKey[ControlRoomData] = HassKey(DOMAIN)

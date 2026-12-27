@@ -20,9 +20,38 @@ import cards from "../services/cards.js";
 import maintenance from "../services/maintenance.js";
 import notify from "../services/notify.js";
 import nav from "../services/nav.js";
+import control from "../services/control.js";
+import history from "../services/history.js";
+import home from "../services/home.js";
+import alarms from "../services/alarms.js";
+import journal from "../services/journal.js";
+import later from "../services/later.js";
+import mine from "../services/mine.js";
+import functions from "../services/functions.js";
+import updates from "../services/updates.js";
 
 /** Every service, in no particular order (the coordinator starts a provider before routing to it). */
-export const SERVICES = Object.freeze([ha, settings, dashboard, backups, libraries, packs, cards, maintenance, notify, nav]);
+export const SERVICES = Object.freeze([
+  ha,
+  settings,
+  dashboard,
+  backups,
+  libraries,
+  packs,
+  cards,
+  maintenance,
+  notify,
+  nav,
+  control,
+  history,
+  home,
+  alarms,
+  journal,
+  later,
+  mine,
+  functions,
+  updates,
+]);
 /** The only grant of Home Assistant's connection: everything else asks the ha service. */
 const GRANTS = Object.freeze({ ha: ["host"] });
 const KEY = Symbol.for("control-room.runtime");
@@ -37,7 +66,7 @@ class Runtime {
   constructor(info) {
     this.info = Object.freeze({ ...info, libraries: undefined });
     const host = Object.freeze({
-      getHass: () => this.#hass ?? globalThis.document?.querySelector?.("home-assistant")?.hass ?? null,
+      getHass: () => globalThis.document?.querySelector?.("home-assistant")?.hass ?? this.#hass ?? null,
       onHass: (fn) => {
         this.#hassListeners.add(fn);
         if (this.#hass) fn(this.#hass);

@@ -6,7 +6,7 @@
 Does every job a person does on the Board, on a dashboard the size of a real one (fixture.py), counting the clicks it
 takes; checks after each that the saved dashboard is exactly what it should be, and that undo puts it back; that
 nothing on the canvas can switch a device; that no page overflows, hides its controls or shows a config path at phone,
-desktop and ultrawide widths; and that the library cards still work on the dashboard itself.
+desktop and ultrawide widths; and that the library cards still work on the dashboard itself. What the dashboard pack's cards do is in pack.py.
 """
 
 from __future__ import annotations
@@ -411,6 +411,40 @@ async def pages(page) -> None:
             check(False, f"the old address /{old} still leads somewhere")
 
 
+async def own_cards(page) -> None:
+    """The pack's cards on the Board: offered where they fit, drawn before they're added, edited in their own form."""
+    print("== Control Room's own cards on the Board", flush=True)
+    await board(page, "?view=power")
+    start = await dashboard(page)
+    await page.locator("cr-board-canvas section .plus").first.click()
+    composer = page.locator("cr-board-composer")
+    pick = "(el, id) => el.dispatchEvent(new CustomEvent('value-changed', { detail: { value: id } }))"
+    await composer.locator("ha-entity-picker").first.evaluate(pick, "light.kitchen_island")
+    await composer.locator(".choice", has_text="Buttons").wait_for(timeout=15000)
+    check(await composer.locator(".choice", has_text="Readings").count() == 0, "a light is offered as a button, not as a reading")
+    await composer.locator("button[aria-label^='Leave out']").first.click()
+    for entity in ("sensor.living_room_co2", "sensor.living_room_temperature"):
+        await composer.locator("ha-entity-picker").first.evaluate(pick, entity)
+        await page.wait_for_timeout(300)
+    check(await composer.locator(".choice", has_text="Trend").count() == 1, "numbers are offered as readings or a trend")
+    await composer.locator(".choice", has_text="Readings").click()
+    draft = page.locator("cr-board-canvas .slot.draft cr-readings")
+    await draft.wait_for(timeout=15000)
+    check(await draft.count() == 1, "both on one card, on the board before it's added")
+    await composer.locator(".foot button", has_text="Add to the dashboard").click()
+    await settled(page)
+    cards = section(await dashboard(page), "power", 0)
+    check(cards[-1]["type"] == "custom:cr-readings" and len(cards[-1]["entities"]) == 2, "and it's added")
+    await page.locator("cr-board-canvas .acts button", has_text="Edit").click()
+    await page.locator("cr-board-editor ha-form").first.wait_for(timeout=20000)
+    await page.wait_for_timeout(1500)
+    form = await text(page, "cr-board-editor ha-form")
+    check("Title" in form and "Also find by itself" in form, "its settings are a form in plain words")
+    await page.locator("cr-board-editor .foot button", has_text="Cancel").click()
+    await page.locator("cr-board-canvas .slot cr-readings").first.wait_for(timeout=10000)
+    await ws(page, {"type": "lovelace/config/save", "url_path": "control-room", "config": start})
+
+
 async def itself(page) -> None:
     print("== the dashboard itself", flush=True)
     await page.goto(BASE + "/control-room/overview")
@@ -419,6 +453,10 @@ async def itself(page) -> None:
     check(await page.locator("hui-error-card").count() == 0, "no error cards")
     check(await page.locator("cr-level-frame mushroom-template-card").count() == 1, "the level frame holds the Mushroom card")
     check("Fake pack card" in await text(page, "fake-pack-card"), "the pack's card renders")
+    rows = page.locator("cr-alarms .row")
+    check(await rows.count() == 4, "the alarm list: one warning and three advisories, the other two folded")
+    await page.locator("cr-alarms button.more").first.click()
+    check(await rows.count() == 6, "and Show more shows them all")
     await page.locator("cr-maintenance-card button", has_text="Open to-do").click()
     await page.locator("cr-board-todo").wait_for(timeout=20000)
     check(True, "the dashboard's to-do card opens the Board")
@@ -430,6 +468,7 @@ async def main() -> int:
         await fixing(page)
         await adding(page)
         await building(page)
+        await own_cards(page)
         await away_and_undo(page)
         await pages(page)
         await itself(page)

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import re
 
 from helpers import setup_control_room, unload
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
@@ -65,3 +67,28 @@ async def test_earlier_frontend_copies_stay_served(hass: HomeAssistant, hass_cli
     await hass.async_block_till_done()
     assert (await client.get("/control_room_static/v/bbbbbbbbbb/core/runtime.js")).status == 200
     await unload(hass, entry)
+
+
+async def test_a_page_asks_for_everything_at_once(hass: HomeAssistant, hass_client_no_auth, tmp_path: Path) -> None:
+    """The loader names every file the runtime and the card libraries import, and nothing of the Center's; a browser that
+    takes gzip gets it. A file found only after another one arrived costs a phone a round trip each time."""
+    hass.config.config_dir = str(tmp_path)
+    entry = await setup_control_room(hass)
+    client = await hass_client_no_auth()
+    loader = await (await client.get("/api/control_room/loader.js")).text()
+    files = json.loads(re.search(r"^const files = (\[.*\]);$", loader, re.M)[1])
+    root = entry.runtime_data.server.root
+    services = {f"services/{p.name}" for p in (root / "services").glob("*.js")}
+    pack = {p.relative_to(root).as_posix() for p in (root / "libraries/dashboard").rglob("*.js")}
+    assert files[0] == "core/runtime.js"
+    assert services | pack | {"sdk/index.js", "vendor/lit.js", "core/commands.js", "libraries/core/index.js"} <= set(files)
+    assert not [f for f in files if f.startswith("panel/")]
+    assert len(files) == len(set(files)) and all((root / f).is_file() for f in files)
+
+    url = f"/control_room_static/v/{entry.runtime_data.server.digest}/vendor/lit.js"
+    resp = await client.get(url, headers={"Accept-Encoding": "gzip"})
+    assert resp.status == 200 and resp.headers["Content-Encoding"] == "gzip"
+    assert int(resp.headers["Content-Length"]) < (root / "vendor/lit.js").stat().st_size / 2
+    assert await resp.text() == (root / "vendor/lit.js").read_text()
+    plain = await client.get(url, headers={"Accept-Encoding": "identity"})
+    assert "Content-Encoding" not in plain.headers

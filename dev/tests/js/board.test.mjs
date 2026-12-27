@@ -262,3 +262,33 @@ test("a card that could freeze Home Assistant is a problem, and is never drawn l
   assert.equal(problemsByCard(items).get(card).level, "warning");
   assert.match(stillCards(items, notes, config).get(card), /^Not drawn/);
 });
+
+test("in Control Room's own cards an entity takes along its own piece and nothing else", () => {
+  const view = (...cards) => ({ views: [{ title: "Power", sections: [{ cards }] }] });
+  const after = (card, id) => {
+    const plan = planRemoval(view(card), id);
+    return { card: plan.config.views[0].sections[0].cards[0], removed: plan.removed, left: plan.left, plan };
+  };
+  const systems = { type: "custom:cr-systems", systems: [{ name: "Power", facts: ["sensor.volts", { entity: "sensor.gone", name: "x" }], running: ["sensor.gone"] }, { name: "Water" }] };
+  let got = after(systems, "sensor.gone");
+  assert.deepEqual(got.card.systems, [{ name: "Power", facts: ["sensor.volts"] }, { name: "Water" }]);
+  assert.deepEqual(got.removed.map((r) => describePath(view(systems), r.path).detail), ["part 1", "part 1"]);
+
+  got = after({ type: "custom:cr-climate", entities: [{ entity: "climate.a", temperature: "sensor.gone" }] }, "sensor.gone");
+  assert.deepEqual(got.card.entities, [{ entity: "climate.a" }], "the thermostat stays, without that sensor");
+  got = after({ type: "custom:cr-climate", entities: [{ entity: "climate.a" }] }, "climate.a");
+  assert.equal(got.card, undefined, "nothing left to show");
+  got = after({ type: "custom:cr-on-now", entities: ["switch.gone"] }, "switch.gone");
+  assert.deepEqual(got.card, { type: "custom:cr-on-now" }, "it finds the rest by itself");
+  got = after({ type: "custom:cr-readings", entities: ["sensor.gone"], include: [{ area: "den" }] }, "sensor.gone");
+  assert.deepEqual(got.card, { type: "custom:cr-readings", include: [{ area: "den" }] });
+  got = after({ type: "custom:cr-trend", entities: ["sensor.a"], shade: { entity: "sensor.gone" }, price: "sensor.gone" }, "sensor.gone");
+  assert.deepEqual(got.card, { type: "custom:cr-trend", entities: ["sensor.a"] });
+  got = after({ type: "custom:cr-note", text: "Now [[sensor.gone]]" }, "sensor.gone");
+  assert.equal(got.left.length, 1, "a text is a person's to change");
+  got = after({ type: "custom:cr-readings", entities: ["sensor.a"], visibility: [{ condition: "state", entity: "sensor.gone", state: "on" }] }, "sensor.gone");
+  assert.equal(got.card.visibility.length, 1, "when it shows is a person's to decide");
+  assert.equal(after({ type: "custom:cr-weather", entity: "weather.gone" }, "weather.gone").card, undefined);
+  const weather = view({ type: "custom:cr-weather", title: "Weather", entity: "weather.home", temperature: "sensor.gone" });
+  assert.equal(describePath(weather, "views.0.sections.0.cards.0.temperature").text, "Power › Section 1 › Weather, its temperature");
+});

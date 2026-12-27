@@ -27,12 +27,53 @@ def test_static_references_templates_and_legacy_card() -> None:
     assert ex.refs["sensor.removed_thing"] == {"views.0.sections.0.cards.6.primary", "views.0.sections.1.cards.1.entities.1.entity"}
 
 
+def test_own_cards_name_entities_under_any_key() -> None:
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {
+                        "type": "custom:cr-situation",
+                        "weather": "weather.home",
+                        "people": ["person.tom", "person.ann"],
+                        "title": "sensor.not_this",
+                        "running": [{"entity": "sensor.a", "watts": "sensor.b", "match": "sensor.c"}],
+                        "tap_action": {"action": "perform-action", "perform_action": "sensor.reload", "target": {"entity_id": "sensor.d"}},
+                    },
+                    {"type": "custom:cr-level-frame", "card": {"type": "tile", "note": "sensor.not_ours", "entity": "sensor.e"}},
+                    {"type": "custom:other-card", "weather": "weather.not_ours"},
+                ]
+            }
+        ]
+    }
+    ex = references.extract(config, domains={"sensor", "weather"})
+    assert sorted(ex.refs) == ["person.ann", "person.tom", "sensor.a", "sensor.b", "sensor.d", "sensor.e", "weather.home"]
+
+
 def test_parked_plan_matches_the_frontend() -> None:
     expected = fixture("expected.json")
     ex = references.extract(fixture("dashboard.json"), domains=DOMAINS)
     to_hide, to_show = analysis.plan_parked(ex.cards, set(expected["parked"]))
     assert sorted(t["path"] for t in to_hide) == sorted(expected["to_hide"])
     assert sorted(t["path"] for t in to_show) == sorted(expected["to_show"])
+
+
+def test_live_values_in_a_note_are_references() -> None:
+    """`[[sensor.x]]` in one of our cards' texts counts; the same characters elsewhere don't."""
+    config = {
+        "views": [
+            {
+                "cards": [
+                    {"type": "custom:cr-note", "text": "Loop at [[sensor.loop]], set to [[climate.house|temperature]] or [[nope]]"},
+                    {"type": "markdown", "content": "[[sensor.elsewhere]]"},
+                ]
+            }
+        ]
+    }
+    assert references.extract(config, domains={"sensor", "climate"}).refs == {
+        "sensor.loop": {"views.0.cards.0.text"},
+        "climate.house": {"views.0.cards.0.text"},
+    }
 
 
 def test_excluded_paths_and_unknown_domains_are_left_out() -> None:

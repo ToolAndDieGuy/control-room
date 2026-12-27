@@ -17,9 +17,11 @@ export default defineModule({
     "ha.getHass",
     "ha.getStates",
     "ha.user",
+    "ha.titles",
     "ha.subscribe",
     "ha.subscribeTemplate",
     "ha.renderTemplate",
+    "ha.waitFor",
   ],
   emits: ["ha.ready"],
   create(ctx) {
@@ -102,10 +104,35 @@ export default defineModule({
             isAdmin: Boolean(h.user?.is_admin),
             language: h.language ?? "en",
           })),
+        // integrations by the name a person knows them by: { zwave_js: "Z-Wave" } (Home Assistant loads these on request)
+        "ha.titles": ({ integrations = [] } = {}) =>
+          ha(async (h) => {
+            const localize = (await h.loadBackendTranslation?.("title", integrations)) ?? h.localize;
+            return Object.fromEntries(integrations.map((domain) => [domain, localize?.(`component.${domain}.title`) || null]));
+          }),
         "ha.subscribe": ({ message, onMessage } = {}) => {
           if (!message?.type || typeof onMessage !== "function")
             throw new CRError(ERR.INVALID, "ha.subscribe needs a message and onMessage");
           return ha((h) => h.connection.subscribeMessage(onMessage, message)).then((unsubscribe) => ({ unsubscribe }));
+        },
+        // Resolves with the entity once `test(state)` says yes, or null after `timeout` ms. `onChange` hears every change.
+        "ha.waitFor": ({ entityId, test, timeout = 8000, onChange } = {}) => {
+          if (!entityId || typeof test !== "function") throw new CRError(ERR.INVALID, "ha.waitFor needs an entityId and a test");
+          return new Promise((resolve) => {
+            const t0 = Date.now();
+            let last;
+            const look = () => {
+              const state = ctx.host.getHass()?.states?.[entityId];
+              if (state !== last) {
+                last = state;
+                onChange?.(state);
+                if (state && test(state)) return resolve(state);
+              }
+              if (Date.now() - t0 >= timeout) return resolve(null);
+              return setTimeout(look, 150);
+            };
+            look();
+          });
         },
         "ha.subscribeTemplate": (payload = {}) => {
           if (typeof payload.template !== "string") throw new CRError(ERR.INVALID, "ha.subscribeTemplate needs a template");

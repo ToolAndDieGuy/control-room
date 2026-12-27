@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FRONTEND = join(root, "custom_components/control_room/frontend");
-const SERVICES = ["ha", "settings", "dashboard", "backups", "libraries", "packs", "cards", "maintenance", "notify", "nav"];
+const SERVICES = ["ha", "settings", "dashboard", "backups", "libraries", "packs", "cards", "maintenance", "notify", "nav", "control", "history", "home", "alarms", "journal", "later", "mine", "functions", "updates"];
+const LIBRARIES = ["core", "dashboard"];
 
 export async function catalog() {
   const modules = [];
@@ -14,7 +15,7 @@ export async function catalog() {
     const { default: def } = await import(pathToFileURL(join(FRONTEND, "services", `${id}.js`)).href);
     modules.push(def);
   }
-  const core = JSON.parse(readFileSync(join(FRONTEND, "libraries/core/library.json"), "utf8"));
+  const libraries = LIBRARIES.map((id) => JSON.parse(readFileSync(join(FRONTEND, `libraries/${id}/library.json`), "utf8")));
   const code = (list) => (list.length ? list.map((x) => `\`${x}\``).join(", ") : "—");
   const lines = [
     "# Action and event catalog",
@@ -34,12 +35,14 @@ export async function catalog() {
     "",
     ...modules.map((m) => `- **${m.id}**: ${m.description}`),
     "",
-    `## The built-in card library (\`${core.id}\`)`,
-    "",
-    `Permissions: ${code(core.permissions)}`,
-    "",
-    ...core.cards.map((c) => `- \`custom:${c.type}\`: ${c.description}`),
-    "",
+    ...libraries.flatMap((library) => [
+      `## The built-in card library \`${library.id}\``,
+      "",
+      `Permissions: ${code(library.permissions)}`,
+      "",
+      ...library.cards.map((c) => `- \`custom:${c.type}\`: ${c.description}`),
+      "",
+    ]),
   ];
   return lines.join("\n");
 }

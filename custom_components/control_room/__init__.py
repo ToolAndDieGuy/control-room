@@ -5,6 +5,7 @@ It manages an existing dashboard in place (the one chosen at setup; changeable o
   the to-do list), the cards you can add, and settings. Its code is ES modules: services that each own one kind of action, talking only
   through one coordinator;
 - a small loader on every frontend page, so the coordinator and the card libraries also work on dashboards;
+- what the cards share across the home: quieted alarms, the operator log and timed actions (home/);
 - the maintenance utility: `sensor.control_room_maintenance` kept current by the maintenance engine;
 - the actions `control_room.scan` and `control_room.backup_dashboard`.
 
@@ -25,11 +26,12 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from . import services, websocket_api
+from . import services, websocket_api, websocket_home
 from .backups import Backups
 from .const import DOMAIN, LOADER_URL, PANEL_FILE, PANEL_URL, SIGNAL_SETTINGS, WEBCOMPONENT
 from .data import DATA_KEY, ControlRoomData
 from .frontend_server import FrontendServer
+from .home import HomeMemory, Later
 from .libraries import LibraryRegistry
 from .maintenance import MaintenanceEngine
 from .store import ControlRoomStore
@@ -57,6 +59,7 @@ RESCAN_SETTINGS = (
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the websocket commands and the actions."""
     websocket_api.async_register(hass)
+    websocket_home.async_register(hass)
     services.async_register(hass)
     return True
 
@@ -70,6 +73,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ControlRoomConfigEntry) 
     await server.async_prepare()
     libraries = LibraryRegistry(hass, server, store)
     await libraries.async_scan()
+    home = HomeMemory(hass)
+    await home.async_load()
     data = ControlRoomData(
         entry_id=entry.entry_id,
         version=version,
@@ -78,6 +83,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ControlRoomConfigEntry) 
         libraries=libraries,
         backups=Backups(hass, store),
         engine=MaintenanceEngine(hass, store),
+        home=home,
+        later=Later(hass, home),
     )
     hass.data[DATA_KEY] = data
     entry.runtime_data = data
@@ -85,6 +92,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ControlRoomConfigEntry) 
     frontend.add_extra_js_url(hass, LOADER_URL)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await data.engine.async_start()
+    data.later.async_start()
 
     @callback
     def _settings_changed(before: dict[str, Any], after: dict[str, Any]) -> None:
@@ -120,6 +128,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ControlRoomConfigEntry)
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.engine.async_stop()
+        entry.runtime_data.later.async_stop()
+        await entry.runtime_data.home.async_flush()
         frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
         frontend.remove_extra_js_url(hass, LOADER_URL)
         hass.data.pop(DATA_KEY, None)

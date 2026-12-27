@@ -1,7 +1,8 @@
 """What a dashboard config refers to. Pure functions on plain data (no Home Assistant objects), tested on their own.
 
 A reference is an entity id the dashboard uses, with every place (path) it's used at. They come from:
-- entity keys (`entity`, `entities`, `entity_id`, ...), including the entity of a visibility condition;
+- entity keys (`entity`, `entities`, `entity_id`, ...), including the entity of a visibility condition, and any key
+  of Control Room's own cards, with the live values in their texts (`[[sensor.x]]`);
 - inside templates: quoted ids (`'sensor.x'`) and `states.sensor.x`;
 - (added by the engine) the entities a template actually reads when Home Assistant renders it, which catches ids built
   at render time (`'sensor.' ~ guest ~ '_status'`).
@@ -18,6 +19,11 @@ from typing import Any
 
 ENTITY_KEYS = frozenset({"entity", "entities", "entity_id", "camera_image", "image_entity"})
 CARD_LIST_KEYS = frozenset({"cards", "badges"})
+# Control Room's own cards name entities under their own keys (`weather: weather.home`, `watts: sensor.tv_power`), so
+# in them every entity id counts, wherever it stands, but for these keys: actions, patterns and words.
+OWN_CARD = "custom:cr-"
+OWN_CARD_WORDS = frozenset({"action", "perform_action", "service", "match", "name", "title", "text", "type", "navigation_path"})
+OWN_LIVE_VALUE = re.compile(r"\[\[([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?:\|[^\]]*)?\]\]")
 TEMPLATE_MARK = re.compile(r"\{\{|\{%|\{#")
 QUOTED_ID = re.compile(r"""(['"])([a-z_][a-z0-9_]*)\.([a-z0-9_]+)\1""")
 STATES_ID = re.compile(r"(?<![\w.])states\.([a-z_][a-z0-9_]*)\.([a-z0-9_]+)")
@@ -177,14 +183,19 @@ def extract(config: dict[str, Any], *, domains: Iterable[str], exclude: Iterable
                 card, card_path = node, here
             if parent in CARD_LIST_KEYS and isinstance(node.get("entity"), str) and entity_id(node["entity"]):
                 ex.cards.append(EntityCard(here, node["entity"], node.get("visibility")))
+            ours = card is not None and str(card.get("type")).startswith(OWN_CARD)
             for key, value in node.items():
                 child = (*path, key)
-                if key in ENTITY_KEYS:
+                if key in ENTITY_KEYS or (ours and key not in OWN_CARD_WORDS):
                     from_key(value, child)
                 walk(value, child, key, card, card_path)
         elif isinstance(node, list):
             for i, item in enumerate(node):
                 walk(item, (*path, i), parent, card, card_path)
+        elif isinstance(node, str) and "[[" in node and card is not None and str(card.get("type")).startswith(OWN_CARD):
+            for found in OWN_LIVE_VALUE.findall(node):
+                if (eid := entity_id(found)) is not None:
+                    ex.add(eid, here)
         elif isinstance(node, str) and TEMPLATE_MARK.search(node):
             ex.templates.append(TemplateSite(here, node, card, card_path))
             from_template(node, here)

@@ -5,6 +5,10 @@ import { clone, getAt, parsePath, pathString } from "./util.js";
 
 const CARD_LISTS = new Set(["cards", "badges"]);
 const ROW_LISTS = new Set(["entities", "chips", "elements", "features", "series"]);
+// In Control Room's own cards an entity stands under many names (`temperature: sensor.x`, `facts: [sensor.x]`), and what
+// it takes along is known: its own row, or just that one setting. These have nothing to show without their list.
+const isOwnCard = (node) => typeof node?.type === "string" && node.type.startsWith("custom:cr-") && node.type !== "custom:cr-level-frame";
+const NEED_ENTITIES = new Set(["readings", "controls", "entry", "climate", "trend", "runtime", "table", "machine", "settings", "upkeep", "next"].map((name) => `custom:cr-${name}`));
 const LEGACY_LIST = /\{%-?\s*set\s+(refs|known)\s*=\s*\[/;
 const isLegacyCheck = (node) => node?.type === "markdown" && typeof node.content === "string" && LEGACY_LIST.test(node.content);
 const has = (text, id) => {
@@ -19,16 +23,17 @@ const has = (text, id) => {
 
 /**
  * Take an entity off the dashboard: its rows leave their lists, cards that were only about it go, and so do lists
- * and wrappers left empty. Places that need a person's judgement (inside a template, a condition) are left alone and
- * listed. Returns {config, removed: [{path, kind: "card"|"row"}], left: [path]}; paths are those of the old config.
+ * and wrappers left empty; in Control Room's own cards also the one setting that named it. Places that need a person's
+ * judgement (inside a template, a condition, a text) are left alone and listed. Returns {config, removed:
+ * [{path, kind: "card"|"row"}], left: [path]}; paths are those of the old config.
  */
 export function planRemoval(config, entityId) {
   const GONE = Symbol("gone");
   const removed = [];
   const left = [];
-  const walk = (node, path, list) => {
+  const walk = (node, path, list, own = false) => {
     if (typeof node === "string") {
-      if (node === entityId && (ROW_LISTS.has(list) || list === "badges")) {
+      if (node === entityId && (own || ROW_LISTS.has(list) || list === "badges")) {
         removed.push({ path: pathString(path), kind: "row" });
         return GONE;
       }
@@ -39,7 +44,7 @@ export function planRemoval(config, entityId) {
       const name = path[path.length - 1];
       const out = [];
       node.forEach((item, i) => {
-        const next = walk(item, [...path, i], name);
+        const next = walk(item, [...path, i], name, own);
         if (next !== GONE) out.push(next);
       });
       return out;
@@ -50,7 +55,7 @@ export function planRemoval(config, entityId) {
       removed.push({ path: pathString(path), kind: "card" });
       return GONE;
     }
-    if (ROW_LISTS.has(list) && node.entity === entityId) {
+    if ((own || ROW_LISTS.has(list)) && node.entity === entityId) {
       removed.push({ path: pathString(path), kind: "row" });
       return GONE;
     }
@@ -59,6 +64,7 @@ export function planRemoval(config, entityId) {
       return GONE;
     }
     const mark = [removed.length, left.length];
+    const inOwn = own || isOwnCard(node);
     const out = {};
     let emptied = false;
     for (const [key, value] of Object.entries(node)) {
@@ -67,10 +73,15 @@ export function planRemoval(config, entityId) {
         emptied = true;
         continue;
       }
-      const next = walk(value, [...path, key], key);
+      // Home Assistant's own settings of a card (when it shows, what a tap does) aren't the card's to drop
+      const next = walk(value, [...path, key], key, inOwn && !["visibility", "tap_action", "hold_action", "double_tap_action"].includes(key));
       if (next === GONE) {
-        emptied = true; // the one card this wrapper held
+        if (!inOwn) emptied = true; // the one card this wrapper held
         continue;
+      }
+      if (inOwn && Array.isArray(value) && value.length && Array.isArray(next) && !next.length) {
+        if (!own && ((key === "entities" && NEED_ENTITIES.has(node.type) && !node.include?.length) || key === "steps")) emptied = true;
+        continue; // an empty list says no more than none
       }
       if (Array.isArray(value) && value.length && Array.isArray(next) && !next.length && (key === "entities" || key === "cards"))
         emptied = true;

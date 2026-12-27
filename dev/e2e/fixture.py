@@ -7,10 +7,13 @@ are put away.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 import sys
 from typing import Any
+
+import house
 
 GONE = ("sensor.brooder_air_temperature", "sensor.brooder_air_humidity")
 LONG = "sensor.utility_room_heat_pump_water_heater_compressor_discharge_temperature"
@@ -57,6 +60,21 @@ def text(name: str, *entities: str) -> dict[str, Any]:
         "content": f"{{%- set ns = namespace(a=[]) -%}}\n{sets}\n#### {name}\n\n{shows}",
         "grid_options": {"columns": "full"},
     }
+
+
+def alarm(p: int, sys: str, msg: str, entity: str, view: str, icon: str, hours: float) -> dict[str, Any]:
+    since = datetime.now(UTC) - timedelta(hours=hours)
+    return {"p": p, "sys": sys, "msg": msg, "entity": entity, "view": view, "icon": icon, "since": since.isoformat()}
+
+
+ALARMS = [
+    alarm(3, "Mailbox", "Mail is waiting", SWITCHES[0], "perimeter", "mdi:mailbox", 9),
+    alarm(2, "Litter-Robot", "Robot reports an error", SWITCHES[4], "homestead", "mdi:cat", 300),
+    alarm(3, "Litter-Robot", "Waste drawer 97%", READINGS[8], "homestead", "mdi:cat", 310),
+    alarm(3, "Upkeep", "1 due — Dyson filter", READINGS[9], "upkeep", "mdi:wrench-clock", 420),
+    alarm(3, "Internet", "Starlink backup is offline — no failover path", READINGS[1], "infrastructure", "mdi:web", 0.2),
+    alarm(3, "Batteries", "Mailbox Roadside Sensor 14%", READINGS[2], "upkeep", "mdi:battery-20", 30),
+]
 
 
 def graph(name: str, *entities: str) -> dict[str, Any]:
@@ -114,6 +132,7 @@ def dashboard() -> dict[str, Any]:
         "Alarms & advisories",
         [
             text("All systems", READINGS[0], READINGS[1]),
+            {"type": "custom:cr-alarms", "entity": "sensor.control_room_alarms", "max_advisories": 3},
             {"type": "custom:cr-maintenance-card"},
             {
                 "type": "custom:cr-level-frame",
@@ -187,7 +206,15 @@ def configuration() -> str:
             "        state_class: measurement",
             f'        state: "{(i * 37) % 1500}"',
         ]
-    return "\n".join(lines) + "\n"
+    lines += [f"      - {json.dumps(sensor)}" for sensor in house.TEMPLATE_SENSORS]
+    lines += [
+        "      - name: Control Room alarms",
+        "        unique_id: control_room_alarms",
+        f'        state: "{len(ALARMS)}"',
+        "        attributes:",
+        "          items: " + json.dumps("{{ " + json.dumps(ALARMS) + " }}"),
+    ]
+    return "\n".join(lines) + "\n" + house.yaml()
 
 
 if __name__ == "__main__":

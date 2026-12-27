@@ -44,6 +44,14 @@ const TYPE_NAMES = {
   "custom:mushroom-template-card": "Mushroom tile",
   "custom:cr-maintenance-card": "Control Room to-do",
   "custom:cr-level-frame": "Level frame",
+  "custom:cr-on-now": "On right now",
+  "custom:cr-runtime": "When it ran",
+  "custom:cr-next": "Coming up",
+  "custom:cr-health": "Not reporting",
+  "custom:cr-entry": "Doors and locks",
+  "custom:cr-recap": "Since you last looked",
+  "custom:cr-heading": "Section heading",
+  "custom:cr-chain": "Dependency chain",
 };
 
 const sentence = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : "");
@@ -72,14 +80,14 @@ export const namer =
   (entityId) =>
     states?.[entityId]?.attributes?.friendly_name || humanizeId(entityId);
 
-/** A card type in words: "history-graph" -> "History graph", "custom:mushroom-chips-card" -> "Mushroom chips". */
+/** A card type in words: "history-graph" -> "History graph", "custom:mushroom-chips-card" -> "Mushroom chips", "custom:cr-alarms" -> "Alarms". */
 export function typeName(type) {
   if (typeof type !== "string" || !type) return "Card";
   if (TYPE_NAMES[type]) return TYPE_NAMES[type];
   return (
     sentence(
       type
-        .replace(/^custom:/, "")
+        .replace(/^custom:(cr-)?/, "")
         .replace(/-card$/, "")
         .replace(/[-_]+/g, " ")
         .trim(),
@@ -151,6 +159,16 @@ export function topCardPath(path) {
   return null;
 }
 
+const PARTS = { systems: "part", layers: "layer", steps: "step", columns: "column", buttons: "button", running: "notice", facts: "fact", people: "person", heads_up: "heads-up" };
+
+/** What a path points at inside one of Control Room's own cards: "layer 2", "its temperature". */
+function ownDetail(card, rest) {
+  if (typeof card?.type !== "string" || !card.type.startsWith("custom:cr-")) return "";
+  const at = rest.findIndex((part, i) => PARTS[part] && typeof rest[i + 1] === "number");
+  if (at >= 0) return `${PARTS[rest[at]]} ${rest[at + 1] + 1}`;
+  return rest.length === 1 && typeof rest[0] === "string" && rest[0] !== "entity" ? `its ${rest[0].replace(/_/g, " ")}` : "";
+}
+
 /** Where a config path is, in words. */
 export function describePath(config, path, nameOf = humanizeId) {
   const parts = parsePath(path);
@@ -168,6 +186,7 @@ export function describePath(config, path, nameOf = humanizeId) {
   else if (row >= 0 && typeof rest[row + 1] === "number") detail = `row ${rest[row + 1] + 1}`;
   else if (rest.includes("visibility")) detail = "its show and hide rule";
   else if (rest.includes("filter")) detail = "its filter";
+  else detail = ownDetail(value, rest);
   const out = {
     path: pathString(parts),
     viewIndex,

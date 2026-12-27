@@ -17,8 +17,10 @@ if [ "$1" = "e2e" ]; then
   WORK="${CR_E2E_WORK:-/tmp/control-room-e2e}"
   mkdir -p "$WORK"
   echo "== end to end ($WORK)"
-  sh dev/e2e/prepare.sh "$VENV" "$WORK" "$MUSHROOM"
-  mkdir -p "$WORK/shots"
-  CR_E2E_WORK="$WORK" python3 dev/e2e/e2e.py
+  for part in e2e pack; do
+    sh dev/e2e/prepare.sh "$VENV" "$WORK" "$MUSHROOM"
+    mkdir -p "$WORK/shots"
+    CR_E2E_WORK="$WORK" python3 "dev/e2e/$part.py"
+  done
   pkill -f "$VENV/bin/hass -c $WORK/config" || true
 fi

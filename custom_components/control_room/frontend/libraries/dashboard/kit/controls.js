@@ -1,0 +1,207 @@
+// Things you work: one look and one behaviour wherever they stand (cr-controls, cr-room, cr-on-now).
+//
+//   tap    switches it, and says what's happening until it has: "Turning off…", then "Didn't respond · tap to retry"
+//   hold   its options: off after a while, brightness, who switched it, its details
+// One with `confirm` never works from a tap: the tap opens its options, with a button to hold.
+//
+// item: { entity, name, icon, confirm, watts, start, on_when: {attribute, contains}, text_on, text_off }
+
+import { css, html, nothing } from "./card.js";
+import { domainOf, nameOf, whoChanged } from "./entities.js";
+import { HOUR, MINUTE, ago, clock, daysAway, isOffline, listed, sentence, silentFor, stateText, when } from "./format.js";
+import { happened } from "./happened.js";
+import { isOn, isWorking } from "./on.js";
+
+const RUNS = new Set(["script", "scene", "button", "input_button"]);
+const ENDS = new Set(["light", "switch", "fan", "input_boolean", "media_player", "climate", "humidifier", "siren", "cover", "lock", "valve", "automation"]);
+const TIMERS = [15, 30, 60, 120];
+
+/** Is it on, by the item's own rule when it has one ("on while it plays the thunderstorm")? */
+export function itemOn(state, item = {}) {
+  if (!item.on_when?.attribute) return isOn(state);
+  const value = String(state?.attributes?.[item.on_when.attribute] ?? "");
+  return isOn(state) && value.toLowerCase().includes(String(item.on_when.contains ?? "").toLowerCase());
+}
+
+export const endOf = (entity) => ({ cover: "close", valve: "close", lock: "lock", media_player: "off" })[domainOf(entity)] ?? "off";
+export const runs = (entity) => RUNS.has(domainOf(entity));
+
+/** The timed action waiting for an entity, if any. */
+export const timerFor = (card, entity) => card.home.later.find((item) => item.target?.entity_id?.includes(entity));
+
+/** What a control is doing, in a few words. */
+export function controlText(card, state, item, on) {
+  const hass = card.hass;
+  const domain = domainOf(item.entity);
+  const timer = timerFor(card, item.entity);
+  if (timer) return html`${sentence(endWord(item.entity))} at ${clock(Date.parse(timer.at), hass)}`;
+  if (domain === "script") {
+    const last = state.attributes.last_triggered;
+    return state.state === "on" ? "Running" : last ? `Ran ${ago(Date.parse(last))}` : "Never run";
+  }
+  if (domain === "scene" || domain === "button" || domain === "input_button") {
+    const last = Date.parse(state.state);
+    return Number.isFinite(last) ? `${domain === "scene" ? "Set" : "Pressed"} ${ago(last)}` : "Tap to use";
+  }
+  if (domain === "automation") {
+    const last = state.attributes.last_triggered;
+    return `${state.state === "on" ? "On" : "Off"}${last ? ` · ran ${ago(Date.parse(last))}` : ""}`;
+  }
+  if (on && item.text_on) return item.text_on;
+  if (!on && item.text_off) return item.text_off;
+  if (domain === "light" && on && state.attributes.brightness) return `${Math.max(1, Math.round(state.attributes.brightness / 2.55))}%`;
+  if (domain === "fan" && on && state.attributes.percentage) return `${state.attributes.percentage}%`;
+  if (domain === "climate") {
+    const target = state.attributes.temperature;
+    return `${stateText(hass, state)}${target ? ` · ${target}°` : ""}`;
+  }
+  const watts = item.watts ? card.state(item.watts) : null;
+  if (watts && !isOffline(watts) && on) return `${stateText(hass, state)} · ${stateText(hass, watts)}`;
+  return stateText(hass, state);
+}
+
+const endWord = (entity) => ({ close: "closes", lock: "locks" })[endOf(entity)] ?? "off";
+
+/** Switch it (or start and stop it, for one with its own `start`). */
+export function use(card, item, state, on) {
+  if (item.start && !on) return card.send(item.start, "run", { key: item.entity, doing: "Starting…" });
+  if (item.start && on) return card.send(item.entity, "stop");
+  if (runs(item.entity)) return card.send(item.entity, "run");
+  const to = domainOf(item.entity) === "lock" || domainOf(item.entity) === "cover" ? "toggle" : on ? "off" : "on";
+  return card.send(item.entity, to, { doing: DOING(item.entity, on) });
+}
+const DOING = (entity, on) => {
+  const domain = domainOf(entity);
+  if (domain === "lock") return on ? "Locking…" : "Unlocking…";
+  if (domain === "cover" || domain === "valve") return on ? "Closing…" : "Opening…";
+  return on ? "Turning off…" : "Turning on…";
+};
+const VERB = (entity, on) => DOING(entity, on).replace("ing on…", " on").replace("ing off…", " off").replace("Closing…", "Close").replace("Opening…", "Open").replace("Unlocking…", "Unlock").replace("Locking…", "Lock");
+
+function slider(card, item, state) {
+  const domain = domainOf(item.entity);
+  const a = state.attributes;
+  const now =
+    domain === "light" && (a.supported_color_modes ?? []).some((mode) => mode !== "onoff")
+      ? Math.round((a.brightness ?? 0) / 2.55)
+      : domain === "fan" && a.percentage !== undefined
+        ? a.percentage
+        : domain === "cover" && a.current_position !== undefined
+          ? a.current_position
+          : domain === "media_player" && a.volume_level !== undefined
+            ? Math.round(a.volume_level * 100)
+            : null;
+  if (now === null) return nothing;
+  const label = { light: "Brightness", fan: "Speed", cover: "Position", media_player: "Volume" }[domain];
+  const set = (event) => {
+    const value = Number(event.target.value);
+    card.send(item.entity, "set", { value: domain === "media_player" ? value / 100 : value });
+  };
+  return html`<label class="slide"><span>${label}</span><input type="range" min="0" max="100" step=${domain === "fan" ? (a.percentage_step ?? 1) : 1} .value=${String(now)} @change=${set} /></label>`;
+}
+
+/** The options under a held control. */
+export function controlOptions(card, item, state, on) {
+  const name = nameOf(card.hass, item.entity, item.name);
+  const timer = timerFor(card, item.entity);
+  const who = whoChanged(card.hass, state);
+  const at = card.since(state);
+  const close = () => (card._open = undefined);
+  const confirm = item.confirm;
+  const verb = runs(item.entity) || (item.start && !on) ? "Run it" : VERB(item.entity, on);
+  const later = (minutes) => {
+    close();
+    const to = endOf(item.entity);
+    card.ask("later.add", { entity: item.entity, to, at: Date.now() + minutes * MINUTE, name: `${VERB(item.entity, true)} ${name}` });
+  };
+  return html`${
+      Number.isFinite(at) && !runs(item.entity)
+        ? html`<div class="full"><b>${name}</b> ${happened(card.hass, state, state.state)} ${daysAway(at) === 0 ? "at " : ""}${when(at, card.hass)}${who ? `, by ${who}` : ""}.</div>`
+        : nothing
+    }
+    ${confirm ? card.button(`Hold: ${verb.toLowerCase()}`, { hold: () => (close(), use(card, item, state, on)), confirm: true, tap: card.hint(verb.toLowerCase()) }, { cls: "act", icon: "mdi:gesture-tap-hold" }) : nothing}
+    ${slider(card, item, state)}
+    ${
+      timer
+        ? card.button(`Cancel: ${endWord(item.entity)} at ${clock(Date.parse(timer.at), card.hass)}`, { tap: () => card.ask("later.cancel", { id: timer.id }) }, { icon: "mdi:timer-off-outline" })
+        : on && ENDS.has(domainOf(item.entity)) && !item.start && domainOf(item.entity) !== "automation"
+          ? html`<span class="group"><ha-icon .icon=${"mdi:timer-outline"}></ha-icon>${sentence(endOf(item.entity))} in ${TIMERS.map((m) => card.button(m < 60 ? `${m} min` : `${m / 60} h`, { tap: () => later(m) }))}</span>`
+          : nothing
+    }
+    ${card.button("Details", { tap: () => card.details(item.entity) }, { icon: "mdi:information-outline" })}`;
+}
+
+/** One control: as a cell of a grid, or as a line with how long it's been on. */
+export function control(card, item, { as = "cell", name, end = nothing } = {}) {
+  const state = card.state(item.entity);
+  const shown = name ?? nameOf(card.hass, item.entity, item.name);
+  const work = card.work(item.entity);
+  const offline = isOffline(state) && !runs(item.entity);
+  const on = !offline && !runs(item.entity) && itemOn(state, item);
+  const open = card._open === item.entity;
+  const text = work ? (work.retry ? html`${work.text} · tap to retry` : work.text) : offline ? (state ? silentFor(card.since(state)) : "Doesn't exist") : controlText(card, state, item, on);
+  const press = offline
+    ? { tap: () => card.details(item.entity) }
+    : {
+        tap: () => (work?.retry ? work.retry() : item.confirm ? card.toggleOpen(item.entity) : use(card, item, state, on)),
+        hold: () => card.toggleOpen(item.entity),
+      };
+  const level = work?.level === "warning" ? "warning" : state?.state === "jammed" ? "alarm" : "normal";
+  const drawer = open && state ? html`<div class="drawer">${controlOptions(card, item, state, on)}</div>` : nothing;
+  const title = item.confirm ? "Tap for its button" : "Tap to switch, hold for more";
+  if (as === "line") {
+    return card.row({ icon: item.icon, state, level, on: on || (runs(item.entity) && state?.state === "on"), offline, busy: work?.level === "busy", name: shown, text, end, press, title, drawer: open && state ? controlOptions(card, item, state, on) : nothing });
+  }
+  const running = domainOf(item.entity) === "script" ? state?.state === "on" : on && isWorking(state);
+  return html`<div class="cell ${level} ${running && level === "normal" ? "on" : ""} ${offline ? "offline" : ""}">
+      <button class="hit" title=${title} aria-pressed=${runs(item.entity) ? nothing : on ? "true" : "false"} .press=${press}>
+        ${card.icon(item.icon, { state, busy: work?.level === "busy" })}<span class="text stack"><b>${shown}</b><span class="msg">${text}</span></span>${item.confirm ? html`<ha-icon class="guard" .icon=${"mdi:shield-lock-outline"} title="Has to be held"></ha-icon>` : nothing}
+      </button>
+    </div>
+    ${drawer}`;
+}
+
+/** The longest a timer offers, for tests and texts. */
+export const LONGEST_TIMER = Math.max(...TIMERS) * MINUTE;
+export const isLongOn = (since, hours) => Number(hours) > 0 && Date.now() - since > hours * HOUR;
+
+/** Turn several off at once and check each one: the ones that never answered say so on their own line. */
+export async function allOff(card, items) {
+  for (const item of items) card._works.set(item.entity, { text: "Turning off…", level: "busy" });
+  card.requestUpdate();
+  const answers = (await card.ask("control.many", { items: items.map((item) => ({ entity: item.entity, to: endOf(item.entity) })) })) ?? [];
+  for (const item of items) card._works.delete(item.entity);
+  const failed = answers.filter((answer) => answer.result !== "done" && answer.result !== "sent").map((answer) => answer.entity);
+  for (const id of failed) card._works.set(id, { text: "Didn't respond", level: "warning", retry: () => card.send(id, endOf(id)) });
+  card.requestUpdate();
+  if (failed.length) card.say(`Still on: ${listed(failed.map((id) => nameOf(card.hass, id)))}`);
+}
+
+/** What the options and the guard need beyond the shared look. */
+export function controlStyles() {
+  return css`
+    .guard {
+      flex: none;
+      --mdc-icon-size: 16px;
+      color: var(--quiet);
+    }
+    .slide {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 200px;
+      max-width: 360px;
+    }
+    .group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      --mdc-icon-size: 18px;
+      color: var(--quiet);
+    }
+    .group .btn {
+      padding: 4px 11px;
+    }
+  `;
+}

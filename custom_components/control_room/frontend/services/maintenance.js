@@ -56,6 +56,7 @@ export default defineModule({
       return publish(await ctx.request("ha.callWS", { type: "control_room/maintenance/report", refresh, templates }));
     };
 
+    /** only: the entities to look at (null: all of them). */
     const parkedPlan = async (only = null) => {
       const report = await fetchReport({ refresh: true });
       if (!report.counts) throw new CRError(ERR.UNAVAILABLE, "The dashboard has no config to check");
@@ -63,12 +64,12 @@ export default defineModule({
       const parked = new Set((report.parked?.members ?? []).map((m) => m.entity_id));
       const current = await ctx.request("dashboard.load");
       const plan = planParkedSync(current.config, parked, { exclude: settings.exclude_paths ?? [] });
-      if (only) for (const key of ["toHide", "toShow"]) plan[key] = plan[key].filter((tile) => tile.entity === only);
+      if (only) for (const key of ["toHide", "toShow"]) plan[key] = plan[key].filter((tile) => only.includes(tile.entity));
       return { current, plan };
     };
 
-    const syncParked = async ({ entityId = null, reason } = {}) => {
-      const { current, plan } = await parkedPlan(entityId);
+    const syncParked = async ({ entityIds = null, reason } = {}) => {
+      const { current, plan } = await parkedPlan(entityIds);
       if (!plan.toHide.length && !plan.toShow.length) return { changed: 0 };
       const { config, changed } = applyParkedSync(current.config, plan);
       const saved = await ctx.request("dashboard.save", {
@@ -122,23 +123,27 @@ export default defineModule({
         },
         "maintenance.syncParked": (options = {}) => syncParked(options),
         // Put an entity away (its tiles hide whenever it's offline) or bring it back.
-        "maintenance.park": async ({ entityId, parked = true, name = entityId } = {}) => {
-          if (!entityId) throw new CRError(ERR.INVALID, "maintenance.park needs an entityId");
+        // one entity, or several at once (a whole device): the label on each, their tiles in one save
+        "maintenance.park": async ({ entityId, entityIds = entityId ? [entityId] : [], parked = true, name = entityIds[0] } = {}) => {
+          if (!entityIds.length) throw new CRError(ERR.INVALID, "maintenance.park needs an entityId");
           const label = await parkedLabel();
-          let entry;
-          try {
-            entry = await ctx.request("ha.callWS", { type: "config/entity_registry/get", entity_id: entityId });
-          } catch {
+          const marked = [];
+          for (const id of entityIds) {
+            const entry = await ctx.request("ha.callWS", { type: "config/entity_registry/get", entity_id: id }).catch(() => null);
+            if (!entry) continue;
+            const labels = new Set(entry.labels ?? []);
+            if (parked) labels.add(label);
+            else labels.delete(label);
+            await ctx.request("ha.callWS", { type: "config/entity_registry/update", entity_id: id, labels: [...labels] });
+            marked.push(id);
+          }
+          if (!marked.length) {
             throw new CRError(
               ERR.UNAVAILABLE,
               `${name} can't carry a label: it isn't in Home Assistant's entity registry (it has no unique id)`,
             );
           }
-          const labels = new Set(entry.labels ?? []);
-          if (parked) labels.add(label);
-          else labels.delete(label);
-          await ctx.request("ha.callWS", { type: "config/entity_registry/update", entity_id: entityId, labels: [...labels] });
-          return syncParked({ entityId, reason: parked ? `Put ${name} away` : `Brought ${name} back` });
+          return syncParked({ entityIds: marked, reason: parked ? `Put ${name} away` : `Brought ${name} back` });
         },
         "maintenance.planRemoval": async ({ entityId } = {}) => {
           const { config } = await ctx.request("dashboard.load");

@@ -34,6 +34,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             {"id": lib.id, "source": lib.source, "version": lib.version, "enabled": data.libraries.is_enabled(lib), "error": lib.error}
             for lib in data.libraries.libraries.values()
         ],
+        "home": {"quiet": len(data.home.quiet), "journal": len(data.home.journal), "later": len(data.home.later)},
         "report": {
             "status": report.get("status"),
             "counts": report.get("counts"),

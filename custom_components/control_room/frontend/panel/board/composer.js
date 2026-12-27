@@ -3,7 +3,7 @@
 
 import { LitElement, css, html, nothing } from "../../vendor/lit.js";
 import { namer, typeName } from "../../core/describe.js";
-import { HEADING_CARD, RECIPES, TEXT_CARD, buildCards, defaultRecipe, deviceEntities } from "../../core/recipes.js";
+import { HEADING_CARD, RECIPES, TEXT_CARD, buildCards, defaultRecipe, deviceEntities, looksFor } from "../../core/recipes.js";
 import { action, icon, kitStyles, plural } from "../kit.js";
 import { entityPicker, panelHead, partStyles, tell } from "./parts.js";
 
@@ -34,9 +34,9 @@ class BoardComposer extends LitElement {
       const main = deviceEntities(this.device.device, this.hass?.entities).filter((e) => e.main);
       this._pick(main.slice(0, 2).map((e) => e.id));
     }
-    this.ctx.request("cards.elements", { names: ["mushroom-template-card"], wait: 6000 }).then(
-      (r) => {
-        this._mushroom = r["mushroom-template-card"];
+    this.ctx.request("cards.elements", { names: RECIPES.map((r) => r.needs).filter(Boolean), wait: 6000 }).then(
+      (ready) => {
+        this._ready = ready;
         this.requestUpdate();
       },
       () => {},
@@ -44,7 +44,12 @@ class BoardComposer extends LitElement {
   }
 
   get _recipe() {
-    return this._look ?? defaultRecipe(this._ids, this.hass?.states);
+    const chosen = this._looks.some((r) => r.id === this._look) ? this._look : null; // it may not fit any more
+    return chosen ?? defaultRecipe(this._ids, this.hass?.states);
+  }
+
+  get _looks() {
+    return looksFor(this._ids, this.hass?.states, this._ready);
   }
 
   _pick(ids) {
@@ -159,7 +164,7 @@ class BoardComposer extends LitElement {
               </div>
               <div class="group" role="radiogroup" aria-label="How it looks">
                 <h3>How it looks</h3>
-                ${RECIPES.filter((r) => !r.needs || this._mushroom).map(
+                ${this._looks.map(
                   (r) =>
                     html`<button
                       class="choice"

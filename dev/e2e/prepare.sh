@@ -12,6 +12,8 @@ rm -rf "$CONF" "$WORK/tokens.json"
 mkdir -p "$CONF/custom_components" "$CONF/www/community/fake-pack" "$CONF/control_room/libraries"
 ln -s "$REPO/custom_components/control_room" "$CONF/custom_components/control_room"
 cp -r "$REPO/dev/e2e/cr_test_devices" "$CONF/custom_components/cr_test_devices"
+cp -r "$REPO/dev/e2e/cr_test_home" "$CONF/custom_components/cr_test_home"
+python3 "$REPO/dev/e2e/house.py" "$CONF"
 cp -r "$REPO/examples/library-template" "$CONF/control_room/libraries/my-cards"
 cat > "$CONF/www/community/fake-pack/fake-pack.js" <<'EOF'
 class FakePackCard extends HTMLElement {
@@ -42,8 +44,11 @@ homeassistant:
 frontend:
 config:
 recorder:
-  purge_keep_days: 1
+  purge_keep_days: 10
+  commit_interval: 1
 history:
+logbook:
+sun:
 logger:
   default: warning
   logs:
