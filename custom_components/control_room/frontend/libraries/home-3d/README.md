@@ -94,6 +94,10 @@ The same in the configuration, for each entry of `devices`: `icon` (a symbol's n
 
 ## Using it
 
+Drag to move the picture; a drag may begin on a symbol. On a phone two fingers do the rest, like on a map: pinch to zoom, twist to turn,
+and slide both up or down to tilt. With a mouse the wheel zooms to the pointer, and dragging with the right button (or with Shift or
+Ctrl) turns and tilts. The buttons at the edge zoom and turn too.
+
 A tap switches: a light, a fan, a plug, a speaker, or in the Lights view a room's number for all its lights. What lets someone in,
 moves something heavy or stops equipment asks first: unlocking, the garage door, a machine's plug. What has nothing to switch opens its
 menu. Hold anything, in the picture or in the list, for its menu, with what that thing can do: brightness, warmth and color, a fan's

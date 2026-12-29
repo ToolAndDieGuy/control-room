@@ -5,6 +5,7 @@ import * as THREE from "../vendor/three.js";
 import { SURFACES, bounds, inside, levelBounds, levelQuads, levelShade, middle, roomAt } from "./plan.js";
 import { ICONS } from "./icons.js";
 import { Effects } from "./effects.js";
+import { Moves } from "./moves.js";
 import { sunbeams } from "./sun.js";
 import { inLayer, roomWatts, wattText } from "./devices.js";
 
@@ -141,12 +142,12 @@ export class HomeView {
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(26, 1, 1, 2000);
-    this.controls = new THREE.OrbitControls(this.camera, this.canvas);
-    Object.assign(this.controls, { enableDamping: false, maxPolarAngle: 1.35, zoomSpeed: 0.8, screenSpacePanning: false });
-    this.controls.addEventListener("change", () => this.draw());
-    this.controls.addEventListener("start", () => {
-      this.glide = null;
-      this.touch(true); // from now on a resize keeps the person's own view
+    this.controls = new Moves(this.camera, host, {
+      start: () => this.touch(true), // from now on a resize keeps the person's own view
+      change: () => this.draw(),
+      end: () => this.tilted(),
+      taken: (e) => this.placing && e.composedPath().some((el) => el.classList?.contains("placing")), // that symbol itself is dragged
+      still: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
 
     this.resizer = new ResizeObserver(() => this.resize());
@@ -165,10 +166,12 @@ export class HomeView {
       this.press = { x, y, held: false };
       if (!e.isPrimary || e.button) return void (this.press.held = true); // a second finger or another button turns the picture
       this.press.timer = setTimeout(() => {
+        if (this.controls.dragging) return;
         const thing = this.thingAt(x, y);
         const room = thing ? null : this.floorAt(x, y)?.room.id;
         if (!thing && !room) return;
         this.press.held = true;
+        this.controls.release();
         window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" }));
         if (thing) this.on.hold(thing, spot(x, y));
         else this.on.chipHold(room, spot(x, y));
@@ -184,6 +187,13 @@ export class HomeView {
       if (thing) return this.on.pin(thing, spot(e.clientX, e.clientY));
       this.on.room(this.floorAt(e.clientX, e.clientY)?.room.id ?? null);
     });
+  }
+
+  /** A symbol held down, unless the picture is being moved with it. */
+  held(open) {
+    if (this.controls.dragging) return;
+    this.controls.release();
+    open();
   }
 
   destroy() {
@@ -385,7 +395,7 @@ export class HomeView {
       pin.dataset.entity = d.entity;
       pin.innerHTML = `<span><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><b></b></span>`;
       pin.addEventListener("pointerdown", (e) => this.placing && this.drag(e, d.entity));
-      pin.press = { tap: (el) => this.on.pin(d.entity, el), hold: (el) => this.on.hold(d.entity, el) };
+      pin.press = { tap: (el) => this.on.pin(d.entity, el), hold: (el) => this.held(() => this.on.hold(d.entity, el)) };
       this.overlay.append(pin);
       this.pins.set(d.entity, pin);
     }
@@ -398,7 +408,7 @@ export class HomeView {
         if (entity) {
           mark.type = "button";
           mark.setAttribute("aria-label", name);
-          mark.press = { tap: (el) => this.on.pin(entity, el), hold: (el) => this.on.hold(entity, el) };
+          mark.press = { tap: (el) => this.on.pin(entity, el), hold: (el) => this.held(() => this.on.hold(entity, el)) };
         }
         mark.title = name;
         this.overlay.append(mark);
@@ -413,7 +423,7 @@ export class HomeView {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "chip";
-      chip.press = { tap: (el) => this.on.chip(room.id, el), hold: (el) => this.on.chipHold(room.id, el) };
+      chip.press = { tap: (el) => this.on.chip(room.id, el), hold: (el) => this.held(() => this.on.chipHold(room.id, el)) };
       this.overlay.append(chip);
       this.chips.set(room.id, chip);
       if (!room.away) continue;
@@ -438,7 +448,6 @@ export class HomeView {
     this.setAlarms(alarms, service);
     this.setSun(sun);
     this.setProps(props);
-    this.controls.enabled = true;
 
     const lit = new Map();
     for (const d of this.devices) {
@@ -765,10 +774,10 @@ export class HomeView {
     const back = new THREE.Vector3(Math.sin(turn) * Math.cos(pitch), Math.sin(pitch), Math.cos(turn) * Math.cos(pitch));
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
-    const pads = { x: 26, top: this.plan.standIn ? 92 : 64, bottom: 70 }; // room for the buttons drawn over the picture
+    const pads = { left: 16, right: 62, top: this.plan.standIn ? 92 : 64, bottom: 70 }; // room for the buttons drawn over the picture
     const ty = Math.tan((this.camera.fov * Math.PI) / 360);
     const tx = ty * this.camera.aspect;
-    const usableX = 1 - (2 * pads.x) / this.width;
+    const usableX = 1 - (pads.left + pads.right) / this.width;
     const usableY = Math.max(0.4, 1 - (pads.top + pads.bottom) / this.height);
     const box = new THREE.Box3().setFromPoints(points);
     const target = box.getCenter(new THREE.Vector3());
@@ -786,21 +795,43 @@ export class HomeView {
       };
       target.addScaledVector(right, span(right)).addScaledVector(up, span(up));
     }
-    // The space for buttons is taller at the bottom: shift the picture up by half the difference.
+    // The space for buttons is wider at the right and taller at the bottom: shift the picture by half the difference.
+    target.addScaledVector(right, ((pads.right - pads.left) / this.width) * tx * distance);
     target.addScaledVector(up, (-(pads.bottom - pads.top) / this.height) * ty * distance);
-    const place = target.clone().addScaledVector(back, distance);
-    this.controls.minDistance = 25;
-    this.controls.maxDistance = distance * 2.2 + 60;
+    this.controls.minDistance = 22;
+    this.controls.maxDistance = distance * 1.6 + 60;
+    this.controls.bounds = this.ground().expandByPoint(target).expandByScalar(6);
     this.touch(false);
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!smooth || still) {
-      this.camera.position.copy(place);
-      this.controls.target.copy(target);
-      this.controls.update();
-    } else {
-      this.glide = { t: performance.now(), from: [this.camera.position.clone(), this.controls.target.clone()], to: [place, target] };
+    const to = { target, distance, turn, tilt: Math.PI / 2 - pitch };
+    if (smooth) this.controls.glide(to);
+    else {
+      this.controls.halt();
+      this.controls.set(to);
     }
     this.draw();
+  }
+
+  /** Everything in the picture, seen from above: how far it can be moved. */
+  ground() {
+    const box = new THREE.Box3();
+    for (const { level, group } of this.levels) {
+      if (!group.visible) continue;
+      for (const room of level.rooms) if (!this.hiddenAway(room.id)) for (const [x, y] of room.at) box.expandByPoint(v3([x, y, 0]).add(group.position));
+    }
+    return box;
+  }
+
+  /** The buttons over the picture: nearer, further, a part of a turn. */
+  nudge(by) {
+    this.controls.nudge(by);
+  }
+
+  /** Tilted by hand until it is seen from above, or no longer: the button for it follows. */
+  tilted() {
+    const flat = this.controls.view().tilt < 0.2;
+    if (flat === this.flat) return;
+    this.flat = flat;
+    this.on.flat(flat);
   }
 
   touch(yes) {
@@ -811,7 +842,9 @@ export class HomeView {
 
   setFlat(flat) {
     this.flat = flat;
-    this.fit(true);
+    // Someone who moved it stays where they are: only the angle changes.
+    if (this.touched) this.nudge({ tilt: flat ? 0.07 : 0.62 });
+    else this.fit(true);
   }
 
   draw(now) {
@@ -869,19 +902,6 @@ export class HomeView {
       this.flash.value = this.effects.flash;
     }
     if (busy && !this.away && !this.gone) this.next();
-    if (this.glide) {
-      const { t, from, to } = this.glide;
-      const k = Math.min(1, (performance.now() - t) / 480);
-      const e = 1 - (1 - k) ** 3;
-      this.camera.position.lerpVectors(from[0], to[0], e);
-      this.controls.target.lerpVectors(from[1], to[1], e);
-      this.camera.lookAt(this.controls.target);
-      if (k < 1) this.draw();
-      else {
-        this.glide = null;
-        this.controls.update();
-      }
-    }
     this.renderer.render(this.scene, this.camera);
     if (looked) this.placePins();
   }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1 (2026-12-29)
+
+- **The 3D home moves like a map.** One finger, or the left mouse button, moves it, and the spot you took hold of stays under the
+  finger. Two fingers zoom, turn and tilt at once, around the place you pinch. The wheel zooms to the pointer, and dragging with the
+  right button turns and tilts.
+- A drag or a pinch can begin on a symbol, and then doesn't switch it.
+- New buttons at the edge zoom and turn. The house can't be pushed out of the picture any more, and "View from above" keeps the place
+  you were looking at.
+- No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
+
 ## 0.4.0 (2026-12-29)
 
 - **New card: Home in 3D** (`custom:home-3d-card`), the home as a 3D model drawn from its floor plan. A tap switches a

@@ -32,6 +32,7 @@ import { Editing, editStyles } from "./editing.js";
 import { SAMPLE_PLAN } from "../sample/plan.js";
 
 const SEEN = "home-3d-card:done"; // laundry and bins dealt with, on this screen
+const MOVED = "home-3d-card:moved"; // has moved the picture before, on this screen
 const WALL = "home-3d-card:wall";
 const IDLE_MS = 60000;
 const HOUR = 3600000;
@@ -93,6 +94,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._now = Date.now();
     this._loads = new Map(); // washer or dryer -> its last load
     this._seen = readKept(SEEN) ?? {};
+    this._newHere = !readKept(MOVED);
     this._wall = false;
     this._idle = false;
     this._readings = new Map();
@@ -288,7 +290,11 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           hold: (entity, el) => !this._draft && this._openMenu({ entity }, el),
           chip: (room, el) => this._chip(room, el),
           chipHold: (room, el) => this._openMenu({ room }, el),
-          touched: (yes) => (this._touched = yes),
+          touched: (yes) => {
+            this._touched = yes;
+            if (yes && this._newHere) keep(MOVED, !(this._newHere = false)); // they know how it moves
+          },
+          flat: (flat) => (this._flat = flat),
           alarm: (room) => this._showAlarm(room),
           room: (id) => (this._draft ? this._editRoom(id) : this._pickRoom(id)),
           moved: (key, place) => this._moved(key, place),
@@ -600,6 +606,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           </div>
         </div>
         ${this._renderSky()}
+        ${this._noView ? nothing : this._renderNav()}
         ${this._wall && this._idle ? this._renderClock() : nothing}
         ${this._plan.standIn ? html`<div class="stand-in">Stand-in floor plan, not your home</div>` : nothing}
         <div class="seg layers" role="group" aria-label="What to show">
@@ -609,6 +616,17 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       <div class="list">${this._draft ? this._renderEdit() : this._room ? this._renderRoom() : this._renderHome()}</div>
       ${this._menu ? renderMenu(this) : nothing}
     </div></ha-card>`;
+  }
+
+  /** Zooming and turning without gestures; and, until the first time someone moves the picture, how that is done. */
+  _renderNav() {
+    const go = (name, sign, by) => html`<button type="button" class="tool" title=${name} aria-label=${name} .press=${{ tap: () => this._view?.nudge(by) }}>${icon(sign)}</button>`;
+    const touch = window.matchMedia("(pointer: coarse)").matches;
+    return html`<div class="nav">
+        <div>${go("Zoom in", "plus", { zoom: 0.67 })}${go("Zoom out", "minus", { zoom: 1.5 })}</div>
+        <div>${go("Turn left", "turnLeft", { turn: Math.PI / 4 })}${go("Turn right", "turnRight", { turn: -Math.PI / 4 })}</div>
+      </div>
+      ${this._newHere && !this._wall ? html`<p class="how">${touch ? "Drag to move. Two fingers zoom, turn and tilt." : "Drag to move, scroll to zoom, drag with the right button to turn."}</p>` : nothing}`;
   }
 
   _renderClock() {
@@ -987,7 +1005,13 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     :host([layout="panel"]) ha-card { height: calc(100dvh - var(--header-height, 56px)); border-radius: 0; border: 0; }
     .picture { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; }
     .stage { position: absolute; inset: 0; overflow: hidden; }
-    .stage canvas { width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+    .stage { cursor: grab; }
+    .stage:active { cursor: grabbing; }
+    .stage, .stage * { touch-action: none; user-select: none; -webkit-user-select: none; } /* a drag or a pinch may begin on a symbol */
+    .stage canvas { width: 100%; height: 100%; display: block; outline: none; }
+    .nav { position: absolute; right: 12px; bottom: 72px; display: grid; gap: 8px; }
+    .nav div { display: grid; border-radius: 12px; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
+    .how { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 140px); margin: 0; padding: 7px 13px; border-radius: 10px; background: var(--h3-ink); color: var(--h3-card); font-size: 14px; text-align: center; text-wrap: balance; pointer-events: none; }
     .list { flex: 0 0 340px; overflow-y: auto; padding: 16px 20px 24px; border-inline-start: 1px solid var(--h3-line); overscroll-behavior: contain; }
     .frame { display: flex; width: 100%; height: 100%; }
     @container home (max-width: 760px) {
@@ -1084,7 +1108,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .beacon[data-level="alarm"] { --mark: var(--cr-alarm); }
     /* On a wall: the picture and a clock, over everything Home Assistant draws around the card. */
     ha-card.wall { position: fixed; inset: 0; z-index: 7; height: 100dvh !important; border-radius: 0; border: 0; }
-    .wall.idle .list, .wall.idle .stand-in, .wall.idle .top, .wall.idle .layers { display: none; }
+    .wall.idle .list, .wall.idle .stand-in, .wall.idle .top, .wall.idle .nav, .wall.idle .layers { display: none; }
     .wall.idle .sky { bottom: auto; top: 28px; left: auto; right: 28px; font-size: 24px; background: none; }
     .wall.idle .sky .icon { width: 34px; height: 34px; }
     .clock { position: absolute; top: 22px; left: 30px; display: grid; color: var(--h3-soft); font-size: 18px; pointer-events: none; }
@@ -1096,7 +1120,8 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       .sky span { display: none; }
     }
     .sky { position: absolute; left: 12px; bottom: 72px; display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
-    @container home (min-width: 1100px) { .sky { bottom: 14px; } }
+    @container home (max-width: 760px) { .nav { right: 8px; } .how { bottom: auto; top: 62px; font-size: 13px; } }
+    @container home (min-width: 1100px) { .sky, .nav { bottom: 14px; } }
 
     .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
     .room-head { justify-content: flex-start; margin-inline-start: -10px; }
