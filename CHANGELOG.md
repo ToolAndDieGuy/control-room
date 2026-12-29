@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 (2026-12-29)
+
+- **The 3D home has fixed views:** isometric from each corner, angled from the front or the rear, and top down (the button with the
+  eye). The angle is locked there, so dragging only moves the picture and a pinch or the wheel only zooms. **Free drag** turns and
+  tilts as before. Each screen remembers its view.
+- A pinch that begins on a symbol or a button over the 3D home no longer zooms the whole Home Assistant page.
+- No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
+
 ## 0.4.1 (2026-12-29)
 
 - **The 3D home moves like a map.** One finger, or the left mouse button, moves it, and the spot you took hold of stays under the

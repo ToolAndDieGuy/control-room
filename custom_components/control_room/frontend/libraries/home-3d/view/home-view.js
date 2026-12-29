@@ -98,6 +98,21 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+const USUAL = 0.65; // how far from straight down the house is looked at
+const CORNER = Math.acos(Math.sqrt(1 / 3)); // isometric: all three directions of the house look equally long
+const FAR = 5; // degrees: a lens this narrow, from this far away, keeps lines that are parallel in the house parallel in the picture
+/** The angles to look from, as {turn, tilt, lens}. The front of the house is the bottom of its drawing. In all but
+ *  `free` the angle stays as it is: hands and buttons only move the picture and zoom. */
+export const ANGLES = {
+  rearLeft: { turn: (-3 * Math.PI) / 4, tilt: CORNER, lens: FAR },
+  rear: { turn: Math.PI, tilt: USUAL },
+  rearRight: { turn: (3 * Math.PI) / 4, tilt: CORNER, lens: FAR },
+  top: { turn: 0, tilt: 0.001, lens: FAR }, // not quite 0: exactly down has no left and right
+  frontLeft: { turn: -Math.PI / 4, tilt: CORNER, lens: FAR },
+  front: { turn: 0, tilt: USUAL },
+  frontRight: { turn: Math.PI / 4, tilt: CORNER, lens: FAR },
+  free: null,
+};
 const v3 = ([x, y, z]) => new THREE.Vector3(x, z, y); // plan axes to three.js axes
 
 export class HomeView {
@@ -112,7 +127,8 @@ export class HomeView {
     this.layer = "lights";
     this.placing = false;
     this.day = 0.5;
-    this.flat = false;
+    this.angle = "front"; // one of ANGLES
+    this.facing = 0; // the levels lie side by side for someone who looks from there
     this.pins = new Map();
     this.chips = new Map();
     this.signs = new Map();
@@ -145,7 +161,6 @@ export class HomeView {
     this.controls = new Moves(this.camera, host, {
       start: () => this.touch(true), // from now on a resize keeps the person's own view
       change: () => this.draw(),
-      end: () => this.tilted(),
       taken: (e) => this.placing && e.composedPath().some((el) => el.classList?.contains("placing")), // that symbol itself is dragged
       still: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
@@ -273,6 +288,7 @@ export class HomeView {
     this.propsKey = this.beamsKey = null;
     this.beams = [];
     this.arrange();
+    if (this.width) this.settle();
   }
 
   material(extra = {}, open = false) {
@@ -706,9 +722,25 @@ export class HomeView {
   // ---- looking ----
 
   /** Levels sit next to each other in the rows that show them largest, so nothing hides a light. */
-  arrange() {
+  arrange(facing = this.facing) {
     if (!this.levels || !this.width) return;
-    const size = ({ b }) => [b.x1 - b.x0, b.y1 - b.y0];
+    this.facing = facing;
+    // In rows along the house, the first level furthest away. From a corner the whole sheet of them is seen at a slant.
+    const from = Math.abs(facing) > Math.PI / 2 ? Math.PI : 0;
+    const [cos, sin] = [Math.cos(from), Math.sin(from)];
+    const [level, slant] = [Math.abs(Math.cos(facing - from)), Math.abs(Math.sin(facing - from))];
+    const short = slant > 0.1 ? 0.58 : 0.85; // seen at an angle, depth looks shorter
+    // Each level's extent as it is seen from there: from left to right, and from far to near.
+    const seen = new Map(
+      this.levels.map((entry) => {
+        const { x0, x1, y0, y1 } = entry.b;
+        const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        const side = corners.map(([x, y]) => x * cos - y * sin);
+        const deep = corners.map(([x, y]) => x * sin + y * cos);
+        return [entry, { left: Math.min(...side), far: Math.min(...deep), size: [Math.max(...side) - Math.min(...side), Math.max(...deep) - Math.min(...deep)] }];
+      })
+    );
+    const size = (entry) => seen.get(entry).size;
     let best = null;
     // Every way to cut the list of levels into rows; homes have few levels.
     for (let cuts = 0; cuts < 2 ** (this.levels.length - 1); cuts++) {
@@ -719,7 +751,7 @@ export class HomeView {
       });
       const across = Math.max(...rows.map((r) => r.reduce((s, e) => s + size(e)[0] + GAP, -GAP)));
       const down = rows.reduce((s, r) => s + Math.max(...r.map((e) => size(e)[1])) + GAP, -GAP);
-      const scale = Math.min(this.width / across, this.height / (down * 0.85)); // seen at an angle, depth looks shorter
+      const scale = Math.min(this.width / (across * level + down * slant), this.height / ((across * slant + down * level) * short));
       if (!best || scale > best.scale) best = { rows, scale };
     }
     let y = 0;
@@ -728,12 +760,19 @@ export class HomeView {
       const deep = Math.max(...row.map((e) => size(e)[1]));
       let x = -across / 2;
       for (const entry of row) {
-        entry.group.position.set(x - entry.b.x0, 0, y + deep / 2 - (entry.b.y0 + entry.b.y1) / 2);
+        const { left, far } = seen.get(entry);
+        const [side, near] = [x - left, y + deep / 2 - far - size(entry)[1] / 2];
+        entry.spot = new THREE.Vector3(side * cos + near * sin, 0, near * cos - side * sin);
         x += size(entry)[0] + GAP;
       }
       y += deep + GAP;
     }
     this.wide = this.width >= this.height * 1.05;
+  }
+
+  /** The levels to their places, or `part` of the way there from where they were. */
+  settle(from = null, part = 1) {
+    for (const entry of this.levels) entry.group.position.copy(from ? from.get(entry).clone().lerp(entry.spot, part) : entry.spot);
   }
 
   resize() {
@@ -745,16 +784,20 @@ export class HomeView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.arrange();
+    this.settle();
     if (first || !this.touched) this.fit(false);
     this.draw(true);
     if (first) this.on.shown(); // the theme's colours can only be read once the card is on the page
   }
 
-  /** Look at the focused room, level or the whole house from the usual angle (or straight down). */
+  /** Look at the focused room, level or the whole house from the chosen angle. */
   fit(smooth) {
     if (!this.levels || !this.width) return;
     const points = [];
     const room = this.rooms.get(this.focus.room);
+    const angle = ANGLES[this.angle];
+    const were = new Map(this.levels.map((entry) => [entry, entry.group.position.clone()]));
+    this.arrange(angle?.turn ?? 0);
     for (const entry of this.levels) {
       if (!entry.group.visible || (room && room.level !== entry)) continue;
       const b = entry.b;
@@ -764,18 +807,20 @@ export class HomeView {
         const cx = list.reduce((s, p) => s + p[0], 0) / list.length;
         const cy = list.reduce((s, p) => s + p[1], 0) / list.length;
         const p = [x + Math.sign(x - cx) * m, y + Math.sign(y - cy) * m];
-        for (const z of [0, this.plan.cut]) points.push(v3([...p, z]).add(entry.group.position));
+        for (const z of [0, this.plan.cut]) points.push(v3([...p, z]).add(entry.spot));
       }
     }
     if (!points.length) return;
-    const pitch = this.flat ? 1.5 : this.wide ? 0.92 : 0.98; // radians above the horizon
+    const tilt = angle?.tilt ?? (this.wide ? USUAL : 0.59);
+    const pitch = Math.PI / 2 - tilt; // radians above the horizon
     const spread = !this.focus.level && !room && this.levels.length > 1;
-    const turn = this.flat ? 0 : spread ? -0.16 : this.wide ? -0.34 : -0.2;
+    const turn = angle ? angle.turn : spread ? -0.16 : this.wide ? -0.34 : -0.2;
     const back = new THREE.Vector3(Math.sin(turn) * Math.cos(pitch), Math.sin(pitch), Math.cos(turn) * Math.cos(pitch));
     const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
     const up = back.clone().cross(right);
     const pads = { left: 16, right: 62, top: this.plan.standIn ? 92 : 64, bottom: 70 }; // room for the buttons drawn over the picture
-    const ty = Math.tan((this.camera.fov * Math.PI) / 360);
+    const lens = angle?.lens ?? 26;
+    const ty = Math.tan((lens * Math.PI) / 360);
     const tx = ty * this.camera.aspect;
     const usableX = 1 - (pads.left + pads.right) / this.width;
     const usableY = Math.max(0.4, 1 - (pads.top + pads.bottom) / this.height);
@@ -798,14 +843,16 @@ export class HomeView {
     // The space for buttons is wider at the right and taller at the bottom: shift the picture by half the difference.
     target.addScaledVector(right, ((pads.right - pads.left) / this.width) * tx * distance);
     target.addScaledVector(up, (-(pads.bottom - pads.top) / this.height) * ty * distance);
+    distance *= ty / Math.tan((26 * Math.PI) / 360); // as the controls count it, the same for every lens
     this.controls.minDistance = 22;
     this.controls.maxDistance = distance * 1.6 + 60;
     this.controls.bounds = this.ground().expandByPoint(target).expandByScalar(6);
     this.touch(false);
-    const to = { target, distance, turn, tilt: Math.PI / 2 - pitch };
-    if (smooth) this.controls.glide(to);
+    const to = { target, distance, turn, tilt, lens };
+    if (smooth) this.controls.glide(to, (part) => this.settle(were, part));
     else {
       this.controls.halt();
+      this.settle();
       this.controls.set(to);
     }
     this.draw();
@@ -814,9 +861,9 @@ export class HomeView {
   /** Everything in the picture, seen from above: how far it can be moved. */
   ground() {
     const box = new THREE.Box3();
-    for (const { level, group } of this.levels) {
+    for (const { level, group, spot } of this.levels) {
       if (!group.visible) continue;
-      for (const room of level.rooms) if (!this.hiddenAway(room.id)) for (const [x, y] of room.at) box.expandByPoint(v3([x, y, 0]).add(group.position));
+      for (const room of level.rooms) if (!this.hiddenAway(room.id)) for (const [x, y] of room.at) box.expandByPoint(v3([x, y, 0]).add(spot));
     }
     return box;
   }
@@ -826,25 +873,22 @@ export class HomeView {
     this.controls.nudge(by);
   }
 
-  /** Tilted by hand until it is seen from above, or no longer: the button for it follows. */
-  tilted() {
-    const flat = this.controls.view().tilt < 0.2;
-    if (flat === this.flat) return;
-    this.flat = flat;
-    this.on.flat(flat);
-  }
-
   touch(yes) {
     if (Boolean(this.touched) === yes) return;
     this.touched = yes;
     this.on.touched(yes);
   }
 
-  setFlat(flat) {
-    this.flat = flat;
-    // Someone who moved it stays where they are: only the angle changes.
-    if (this.touched) this.nudge({ tilt: flat ? 0.07 : 0.62 });
-    else this.fit(true);
+  /** Looks from another of the ANGLES, and stays at it. `free` changes nothing yet: from there on it can be turned. */
+  setAngle(angle) {
+    this.angle = angle;
+    this.controls.locked = Boolean(ANGLES[angle]);
+    if (!this.levels || !this.width) return;
+    if (ANGLES[angle]) return this.fit(true);
+    this.controls.settle();
+    this.settle();
+    this.touch(true);
+    this.controls.glide({ ...this.controls.view(), lens: 26 });
   }
 
   draw(now) {

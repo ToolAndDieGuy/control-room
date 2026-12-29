@@ -94,9 +94,13 @@ The same in the configuration, for each entry of `devices`: `icon` (a symbol's n
 
 ## Using it
 
-Drag to move the picture; a drag may begin on a symbol. On a phone two fingers do the rest, like on a map: pinch to zoom, twist to turn,
-and slide both up or down to tilt. With a mouse the wheel zooms to the pointer, and dragging with the right button (or with Shift or
-Ctrl) turns and tilts. The buttons at the edge zoom and turn too.
+**Views** (the button with the eye): isometric from each corner, angled from the front or the rear, top down, and Free drag. The front is
+the bottom of your drawing. In all but Free drag the angle is locked: dragging moves the picture, and a pinch or the wheel zooms, nothing
+else. Each screen remembers its own view.
+
+A drag or a pinch may begin on a symbol. Free drag works like a map on a phone: two fingers pinch to zoom, twist to turn, and both
+slide up or down to tilt. With a mouse, dragging with the right button (or with Shift or Ctrl) turns and tilts. A pinch on the picture
+never zooms the page; on the list beside it, it can.
 
 A tap switches: a light, a fan, a plug, a speaker, or in the Lights view a room's number for all its lights. What lets someone in,
 moves something heavy or stops equipment asks first: unlocking, the garage door, a machine's plug. What has nothing to switch opens its

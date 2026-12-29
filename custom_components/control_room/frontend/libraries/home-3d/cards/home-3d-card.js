@@ -18,7 +18,7 @@
 //
 // Keep the real plan here, in the dashboard's config, and not in this library's files: those are served without a login.
 import { ControlRoomCard, TOKENS_CSS, css, html, nothing, svg, unsafeCSS } from "/control_room/sdk.js";
-import { HomeView } from "../view/home-view.js";
+import { ANGLES, HomeView } from "../view/home-view.js";
 import { readPlan, roomAt } from "../view/plan.js";
 import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeDevices, readDevices, readState, readWeather, roomWatts, wattText, wattsOf } from "../view/devices.js";
 import { applyQuiet, placeAlarms, quietKey, readAlarms } from "../view/alarms.js";
@@ -33,6 +33,7 @@ import { SAMPLE_PLAN } from "../sample/plan.js";
 
 const SEEN = "home-3d-card:done"; // laundry and bins dealt with, on this screen
 const MOVED = "home-3d-card:moved"; // has moved the picture before, on this screen
+const ANGLE = "home-3d-card:angle"; // where it is looked at from, on this screen
 const WALL = "home-3d-card:wall";
 const IDLE_MS = 60000;
 const HOUR = 3600000;
@@ -51,7 +52,8 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     _level: { state: true },
     _room: { state: true },
     _open: { state: true },
-    _flat: { state: true },
+    _angle: { state: true },
+    _choosing: { state: true },
     _works: { state: true },
     _home: { state: true },
     _menu: { state: true },
@@ -80,7 +82,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._layer = "lights";
     this._level = null;
     this._room = null;
-    this._flat = false;
+    const angle = readKept(ANGLE);
+    this._angle = Object.hasOwn(ANGLES, angle) ? angle : "front";
+    this._choosing = false; // the views to choose from are unfolded
     this._open = null; // which alarm or job is open in the list
     this._menu = null; // the menu over the picture: {entity | room, ask, x, y}
     this._touched = false;
@@ -294,12 +298,12 @@ export class Home3dCard extends Editing(ControlRoomCard) {
             this._touched = yes;
             if (yes && this._newHere) keep(MOVED, !(this._newHere = false)); // they know how it moves
           },
-          flat: (flat) => (this._flat = flat),
           alarm: (room) => this._showAlarm(room),
           room: (id) => (this._draft ? this._editRoom(id) : this._pickRoom(id)),
           moved: (key, place) => this._moved(key, place),
           shown: () => this.requestUpdate("_layer"),
         });
+        this._view.setAngle(this._angle);
         this._newPlan = this._newDevices = true;
       } catch (err) {
         console.warn("[home-3d] no 3D here:", err);
@@ -333,7 +337,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       still: this.config.effects === false,
       colors: { cap: color("--h3-cut", "#777"), leaf: color("--h3-leaf", "#888"), accent: color("--h3-accent", "#03a9f4"), advisory: color("--cr-advisory", "#2196f3"), warning: color("--cr-warning", "#f2b01e"), alarm: color("--cr-alarm", "#e5443b") },
     });
-    if (view.flat !== this._flat) view.setFlat(this._flat);
+    if (view.angle !== this._angle) view.setAngle(this._angle);
     if (this._menu) this._placeMenu();
   }
 
@@ -358,7 +362,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   _rest() {
     if (this._draft) return;
-    Object.assign(this, { _idle: true, _room: null, _level: null, _open: null, _menu: null, _flat: false, _layer: "lights" });
+    Object.assign(this, { _idle: true, _room: null, _level: null, _open: null, _menu: null, _choosing: false, _layer: "lights" });
     this.updateComplete.then(() => this._view?.fit(true));
   }
 
@@ -589,7 +593,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     if (!this.config || !this.hass) return nothing;
     const { levels } = this._plan;
     const h = this.config.height;
-    return html`<ha-card class="${this._wall ? "wall" : ""} ${this._wall && this._idle ? "idle" : ""}" style=${h && !this._wall ? `height:${h}` : ""} @pointerdown=${this._wake}><div class="frame">
+    return html`<ha-card class="${this._wall ? "wall" : ""} ${this._wall && this._idle ? "idle" : ""}" style=${h && !this._wall ? `height:${h}` : ""} @pointerdown=${this._wake}><div class="frame" @wheel=${this._keepPage} @touchstart=${this._keepPage} @touchmove=${this._keepPage} @gesturestart=${this._keepPage} @gesturechange=${this._keepPage}>
       <div class="picture">
         <div class="stage" @contextmenu=${(e) => e.preventDefault()}></div>
         ${this._noView ? html`<p class="no-view">This browser can't draw the 3D picture. The list still works.</p>` : nothing}
@@ -599,7 +603,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
             ${levels.map((l) => this._seg(l.name, this._level === l.id, () => this._pickLevel(l.id)))}
           </div>
           <div class="tools">
-            <button type="button" class="tool" aria-pressed=${this._flat} title=${this._flat ? "Angled view" : "View from above"} aria-label=${this._flat ? "Angled view" : "View from above"} .press=${{ tap: () => (this._flat = !this._flat) }}>${icon(this._flat ? "angle" : "top")}</button>
+            <button type="button" class="tool views-open" title="Choose a view" aria-label="Choose a view" aria-expanded=${this._choosing} .press=${{ tap: () => (this._choosing = !this._choosing) }}>${icon("view")}<span>${viewName(this._angle)}</span></button>
             ${this._touched ? html`<button type="button" class="tool" title="Fit to screen" aria-label="Fit to screen" .press=${{ tap: () => this._view?.fit(true) }}>${icon("fit")}</button>` : nothing}
             ${this.isAdmin && !this._wall && !this._draft ? html`<button type="button" class="tool roomy" title="Edit the picture" aria-label="Edit the picture" .press=${{ tap: () => this._startEdit() }}>${icon("edit")}</button>` : nothing}
             ${this.keeper ? nothing : html`<button type="button" class="tool ${this._wall ? "" : "roomy"}" title=${this._wall ? "Leave the wall screen" : "Wall screen"} aria-label=${this._wall ? "Leave the wall screen" : "Wall screen"} .press=${{ tap: () => this._setWall(!this._wall) }}>${icon(this._wall ? "unwall" : "wall")}</button>`}
@@ -608,6 +612,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         ${this._renderSky()}
         ${this._noView ? nothing : this._renderNav()}
         ${this._wall && this._idle ? this._renderClock() : nothing}
+        ${this._choosing ? this._renderViews() : nothing}
         ${this._plan.standIn ? html`<div class="stand-in">Stand-in floor plan, not your home</div>` : nothing}
         <div class="seg layers" role="group" aria-label="What to show">
           ${LAYERS.map((l) => this._seg(l.name, this._layer === l.id, () => ((this._layer = l.id), (this._open = this._menu = null)), l.icon))}
@@ -618,15 +623,43 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     </div></ha-card>`;
   }
 
+  /** The angles to look from, laid out around the house as on its drawing: the front is at the bottom. */
+  _renderViews() {
+    const go = (id) => html`<button type="button" class="view" data-at=${id} aria-pressed=${this._angle === id} .press=${{ tap: () => this._pickAngle(id) }}>${icon(id === "top" ? "top" : id === "free" ? "turnRight" : "arrow")}<span>${viewName(id)}</span></button>`;
+    const shut = () => (this._choosing = false);
+    return html`<div class="shade" @pointerdown=${shut}></div>
+      <div class="views" role="dialog" aria-label="Choose a view" @keydown=${(e) => e.key === "Escape" && (e.stopPropagation(), shut())}>
+        <div class="around">${Object.keys(ANGLES).filter((id) => id !== "free").map(go)}</div>
+        <p>Corners are isometric. In these views the angle is locked: drag to move, pinch or scroll to zoom.</p>
+        ${go("free")}
+        <p>Free drag also turns and tilts.</p>
+      </div>`;
+  }
+
+  _pickAngle(id) {
+    this._choosing = false;
+    keep(ANGLE, id);
+    if (id === this._angle && id !== "free") this._view?.fit(true);
+    this._angle = id;
+  }
+
+  /** A pinch that touches the picture, or a touchpad's, is for the picture: it must not zoom the whole page. In the list it still can. */
+  _keepPage = (e) => {
+    const inList = (el) => Boolean(el?.closest?.(".list"));
+    if (e.type === "wheel" ? e.ctrlKey && !inList(e.target) : e.touches ? e.touches.length > 1 && [...e.touches].some((t) => !inList(t.target)) : !inList(e.target)) if (e.cancelable) e.preventDefault();
+  };
+
   /** Zooming and turning without gestures; and, until the first time someone moves the picture, how that is done. */
   _renderNav() {
     const go = (name, sign, by) => html`<button type="button" class="tool" title=${name} aria-label=${name} .press=${{ tap: () => this._view?.nudge(by) }}>${icon(sign)}</button>`;
     const touch = window.matchMedia("(pointer: coarse)").matches;
+    const free = this._angle === "free";
+    const how = touch ? (free ? "Drag to move. Two fingers zoom, turn and tilt." : "Drag to move. Pinch to zoom.") : free ? "Drag to move, scroll to zoom, drag with the right button to turn." : "Drag to move, scroll to zoom.";
     return html`<div class="nav">
         <div>${go("Zoom in", "plus", { zoom: 0.67 })}${go("Zoom out", "minus", { zoom: 1.5 })}</div>
-        <div>${go("Turn left", "turnLeft", { turn: Math.PI / 4 })}${go("Turn right", "turnRight", { turn: -Math.PI / 4 })}</div>
+        ${free ? html`<div>${go("Turn left", "turnLeft", { turn: Math.PI / 4 })}${go("Turn right", "turnRight", { turn: -Math.PI / 4 })}</div>` : nothing}
       </div>
-      ${this._newHere && !this._wall ? html`<p class="how">${touch ? "Drag to move. Two fingers zoom, turn and tilt." : "Drag to move, scroll to zoom, drag with the right button to turn."}</p>` : nothing}`;
+      ${this._newHere && !this._wall ? html`<p class="how">${how}</p>` : nothing}`;
   }
 
   _renderClock() {
@@ -1007,7 +1040,10 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .stage { position: absolute; inset: 0; overflow: hidden; }
     .stage { cursor: grab; }
     .stage:active { cursor: grabbing; }
-    .stage, .stage * { touch-action: none; user-select: none; -webkit-user-select: none; } /* a drag or a pinch may begin on a symbol */
+    .picture, .picture *, .shade { touch-action: none; } /* a drag or a pinch may begin on a symbol or a button; the page never zooms with it */
+    .picture .seg, .picture .seg * { touch-action: pan-x; }
+    .menu, .menu button { touch-action: pan-y; }
+    .stage, .stage * { user-select: none; -webkit-user-select: none; }
     .stage canvas { width: 100%; height: 100%; display: block; outline: none; }
     .nav { position: absolute; right: 12px; bottom: 72px; display: grid; gap: 8px; }
     .nav div { display: grid; border-radius: 12px; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
@@ -1038,12 +1074,30 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .tools { display: flex; gap: 6px; margin-inline-start: auto; }
     .tool { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; flex: none; }
     .tools .tool { background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
+    .views-open { display: flex; align-items: center; gap: 7px; width: auto; padding: 0 13px 0 11px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+    .views { position: absolute; z-index: 9; top: 64px; right: 12px; width: 316px; max-width: calc(100% - 24px); box-sizing: border-box; padding: 12px; border-radius: 16px; background: var(--h3-card); box-shadow: 0 8px 30px rgb(0 0 0 / 0.35); max-height: calc(100% - 72px); overflow-y: auto; }
+    .views p { margin: 8px 4px 12px; font-size: 13px; line-height: 1.35; color: var(--h3-soft); }
+    .views p:last-child { margin-bottom: 0; }
+    .around { display: grid; gap: 6px; grid-template: "rl r rr" "x t y" "fl f fr" / 1fr 1fr 1fr; }
+    .view { display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 58px; border-radius: 11px; background: var(--h3-fill); font-size: 13px; font-weight: 500; }
+    .views > .view { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; font-size: 14px; }
+    .view[aria-pressed="true"] { background: color-mix(in srgb, var(--h3-accent) 32%, transparent); box-shadow: inset 0 0 0 1.5px var(--h3-accent); }
+    [data-at="rearLeft"] { grid-area: rl; } [data-at="rearLeft"] .icon { transform: rotate(45deg); }
+    [data-at="rear"] { grid-area: r; } [data-at="rear"] .icon { transform: rotate(90deg); }
+    [data-at="rearRight"] { grid-area: rr; } [data-at="rearRight"] .icon { transform: rotate(135deg); }
+    [data-at="top"] { grid-area: t; }
+    [data-at="frontLeft"] { grid-area: fl; } [data-at="frontLeft"] .icon { transform: rotate(-45deg); }
+    [data-at="front"] { grid-area: f; } [data-at="front"] .icon { transform: rotate(-90deg); }
+    [data-at="frontRight"] { grid-area: fr; } [data-at="frontRight"] .icon { transform: rotate(-135deg); }
     .stand-in { position: absolute; top: 64px; left: 12px; padding: 3px 9px; border-radius: 8px; background: color-mix(in srgb, var(--h3-card) 82%, transparent); font-size: 13px; color: var(--h3-soft); pointer-events: none; }
     .no-view { position: absolute; inset: 40% 24px auto; text-align: center; color: var(--h3-soft); }
     .layers .icon { display: none; }
     @container home (max-width: 760px) {
       .roomy { display: none; }
       .top { inset: 8px 8px auto; flex-wrap: nowrap; }
+      .views { right: 8px; top: 58px; }
+      .views-open { width: 44px; padding: 0; justify-content: center; }
+      .views-open span { display: none; }
       .top .seg button { padding: 0 9px; font-size: 13px; min-height: 40px; }
       .layers { bottom: 8px; width: calc(100% - 16px); }
       .layers button { flex: 1 1 0; display: grid; justify-items: center; gap: 1px; padding: 5px 0 4px; font-size: 11px; line-height: 1.2; }
@@ -1063,7 +1117,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .pin[data-level="advisory"] span { background: var(--cr-advisory); color: #fff; }
     .pin[data-level="warning"] span { background: var(--cr-warning); color: #1d1600; }
     .pin[data-level="alarm"] span { background: var(--cr-alarm); color: #fff; }
-    .pin.placing { cursor: grab; touch-action: none; }
+    .pin.placing { cursor: grab; }
     .pin.picked { z-index: 2; }
     .pin.picked span { outline: 2.5px solid var(--h3-accent); outline-offset: 2px; }
     .pin[data-holding] span, .pin:active span { transform: scale(0.92); }
@@ -1186,6 +1240,9 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   `, menuStyles, editStyles];
 }
+
+const VIEW_NAMES = { rearLeft: "Rear left", rear: "Rear", rearRight: "Rear right", top: "Top down", frontLeft: "Front left", front: "Front", frontRight: "Front right", free: "Free drag" };
+const viewName = (id) => VIEW_NAMES[id];
 
 /** What this browser remembers between visits. */
 function readKept(key) {

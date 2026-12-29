@@ -145,7 +145,7 @@ export const Editing = (Base) =>
       this._saving = true;
       this._trouble = null;
       const config = this._draft.config;
-      if (!this.keeper) going = { config, until: Date.now() + 15000, picked: this._picked, view: { _layer: this._layer, _level: this._level, _room: this._room, _flat: this._flat } };
+      if (!this.keeper) going = { config, until: Date.now() + 15000, picked: this._picked, view: { _layer: this._layer, _level: this._level, _room: this._room, _angle: this._angle } };
       try {
         if (this.keeper) await this.keeper(config);
         else {
