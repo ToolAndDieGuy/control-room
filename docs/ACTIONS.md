@@ -86,3 +86,9 @@ Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.det
 - `custom:cr-functions`: Your Functions Board: how each function stands, pausing one for a while, and its versions.
 - `custom:cr-log`: What happened, in words, together with notes and jobs done. Something that keeps flipping is one line.
 - `custom:cr-note`: Words that fold away, and stay folded for you. Live values need no template.
+
+## The built-in card library `home-3d`
+
+Permissions: `dashboard.load`, `dashboard.patch`, `control.run`, `control.call`, `later.add`, `later.cancel`, `alarms.quiet`, `alarms.unquiet`, `history.states`, `home.state`, `journal.add`, `nav.openHA`, `notify.toast`
+
+- `custom:home-3d-card`: The home as a 3D model: tap a light to switch it, hold it for its menu, tap a room for everything in it, and see alarms, doors and running equipment where they are.

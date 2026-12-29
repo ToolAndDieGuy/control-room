@@ -11,6 +11,7 @@ const PAGES = [
   { id: "board", label: "Board", tab: true, load: () => import("./pages/board.js") },
   { id: "cards", label: "Cards", tab: true, load: () => import("./pages/cards.js") },
   { id: "settings", label: "Settings", tab: true, load: () => import("./pages/settings.js") },
+  { id: "library", load: () => import("./pages/library.js") }, // a tab for each library card that brings an editor
   { id: "advanced", under: "settings", load: () => import("./pages/advanced.js") },
 ];
 const PHONE = 860;
@@ -27,6 +28,8 @@ class ControlRoomPanel extends LitElement {
     _pageEl: { state: true },
     _loadError: { state: true },
     _checking: { state: true },
+    _editors: { state: true }, // [{type, label}]
+    _params: { state: true },
   };
 
   constructor() {
@@ -34,6 +37,8 @@ class ControlRoomPanel extends LitElement {
     this.size = "desktop";
     this._runtime = null;
     this._ctx = null;
+    this._editors = [];
+    this._params = {};
     this._pages = new Map(); // page id -> {el, ctx}
     this._starting = null;
     this._resize = new ResizeObserver(([entry]) => {
@@ -66,9 +71,26 @@ class ControlRoomPanel extends LitElement {
     this._ctx = this._runtime.registerUi({
       id: "shell",
       description: "The Center's frame: header and tabs.",
-      requires: ["maintenance.checkTemplates", "nav.*", "notify.toast"],
+      requires: ["libraries.list", "maintenance.checkTemplates", "nav.*", "notify.toast"],
+      listens: ["libraries.changed"],
     });
+    this._ctx.on("libraries.changed", () => this._findEditors());
+    this._findEditors();
     await this._show();
+  }
+
+  /** Card libraries that bring an editor for their card (library.json: `center`) get a tab. */
+  async _findEditors() {
+    try {
+      const libraries = await this._ctx.request("libraries.list");
+      this._editors = libraries
+        .filter((lib) => lib.enabled && !lib.error)
+        .flatMap((lib) => lib.cards ?? [])
+        .filter((card) => typeof card.center?.label === "string")
+        .map((card) => ({ type: card.type, label: card.center.label.slice(0, 24) }));
+    } catch {
+      // without the list there are just no extra tabs
+    }
   }
 
   async _stop() {
@@ -96,6 +118,7 @@ class ControlRoomPanel extends LitElement {
     const now = await this._ctx.request("nav.current");
     const id = PAGES.some((page) => page.id === now.page) ? now.page : "board";
     this._page = id;
+    this._params = now.params;
     this._loadError = null;
     let entry = this._pages.get(id);
     if (!entry) {
@@ -125,8 +148,8 @@ class ControlRoomPanel extends LitElement {
     el.activate?.();
   }
 
-  _go(page) {
-    this._ctx?.request("nav.go", { page }).catch(() => {});
+  _go(page, params) {
+    this._ctx?.request("nav.go", { page, params }).catch(() => {});
   }
 
   _toggleMenu() {
@@ -168,6 +191,16 @@ class ControlRoomPanel extends LitElement {
             (page) =>
               html`<button class="tab" aria-current=${page.id === current ? "page" : nothing} @click=${() => this._go(page.id)}>
                 ${page.label}
+              </button>`,
+          )}
+          ${this._editors.map(
+            (card) =>
+              html`<button
+                class="tab"
+                aria-current=${current === "library" && this._params.card === card.type ? "page" : nothing}
+                @click=${() => this._go("library", { card: card.type })}
+              >
+                ${card.label}
               </button>`,
           )}
         </nav>

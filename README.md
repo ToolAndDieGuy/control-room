@@ -22,6 +22,8 @@ editor keeps working. Control Room adds:
   worked, know what's normal, and need no templates: alarms you can quiet, a checked "lock up", readings that say when
   they'll pass a limit, upkeep, batteries with the weeks they have left, and more. See
   [the dashboard cards](docs/DASHBOARD-CARDS.md).
+- **Your home in 3D:** a model drawn from your floor plan, with every light and device in place. Tap to switch, hold for
+  what it can do, and edit the picture in the Center. See [its README](custom_components/control_room/frontend/libraries/home-3d/README.md).
 - **Card libraries:** a card SDK so you can build your own cards that work on any dashboard. The built-in core library
   has `cr-maintenance-card` and `cr-level-frame`, which gives any card, Mushroom's included, ISA-101 colours.
 

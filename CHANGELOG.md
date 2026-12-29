@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2026-12-29)
+
+- **New card: Home in 3D** (`custom:home-3d-card`), the home as a 3D model drawn from its floor plan. A tap switches a
+  light, a fan or a whole room; holding anything opens a menu of what it can do. Doors, locks, temperatures, power,
+  equipment, alarms, upkeep, weather and sun are in the same picture. Until you give it your own plan it shows an
+  invented house. Its README has the format of the plan.
+- **An editor for it in the Center**, on its own **3D home** page: add, move, rename and take out symbols, and tie each
+  to an entity. It saves straight to the dashboard, after a backup, and refuses when someone else changed it meanwhile.
+- **Card libraries can bring an editor to the Center:** a card with `center: {"label": "..."}` in its `library.json` gets a
+  page there. See [the card library guide](docs/CARD-LIBRARIES.md).
+- A copy of the `home-3d` library in `/config/control_room/libraries/` is no longer needed. The built-in one is used.
+- Restart Home Assistant after updating.
+
 ## 0.3.3 (2026-12-27)
 
 - **Buttons say what a tap does:** "Start", "Run", "Turn on", and "Stop…" or "Open…" where a menu comes first

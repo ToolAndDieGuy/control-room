@@ -1,0 +1,125 @@
+# Home in 3D
+
+A Control Room card library with one card, `custom:home-3d-card`: the home as a cutaway 3D model with its lights and
+other devices in place. Version 0.7.0. It opens on an invented stand-in house until the card is given a `plan`.
+
+## Install
+
+Control Room 0.4.0 and later has it built in: only step 3 is needed. For an older one:
+
+1. Copy this folder to `/config/control_room/libraries/home-3d/`.
+2. In **Control Room Center → Settings → Advanced**, press **Look for new libraries**, then refresh the browser.
+3. Add the card, either way round:
+   - **A tab in the control room dashboard:** a new view of type *Panel (single card)* holding `type: custom:home-3d-card`.
+   - **Its own dashboard:** Settings → Dashboards → Add dashboard, with the same view.
+
+With nothing else configured it shows the stand-in house, and puts your devices in any room whose name matches one of
+your Home Assistant areas.
+
+## Keep the real floor plan out of this folder
+
+Control Room serves library files without a login. Put the plan and the device list in the card's configuration, which
+Home Assistant only gives to people who are signed in.
+
+## Configuration
+
+```yaml
+type: custom:home-3d-card
+plan:            # see sample/plan.js for a whole one
+  unit: ft       # ft, in, m or cm; text such as 12'6" always works
+  cut: 4         # how high the walls are drawn
+  levels:        # the top floor first
+    - id: ground
+      name: Ground floor
+      height: 9
+      rooms:
+        - {id: kitchen, name: Kitchen, area: kitchen, floor: tile, at: [[0, 0], [16, 0], [16, 14], [0, 14]]}
+        - {id: patio, name: Patio, outdoor: true, floor: stone, at: [[4, -10], [27, -10], [27, 0], [4, 0]]}
+      walls:
+        - {from: [0, 0], to: [40, 0], t: 0.5, openings: [{at: 3, w: 5, type: window, sill: 3.4}, {at: 11, w: 3, id: patio_door}]}
+devices:
+  - {entity: light.example, room: kitchen, at: [8.7, 7.4, 5.5]}     # feet from the plan's corner, then height
+  - {entity: binary_sensor.example_door, opening: patio_door}       # swings that door in the model
+  - {entity: switch.example_relay, room: patio, kind: light}        # a switch that feeds a light
+auto_place: true   # the rest go in the room of their area
+hide: []           # entities never to show
+alarms: sensor.control_room_alarms      # your alarm list, the Alarms card's sensor; false for none
+alarm_rooms: {Freezers: basement, Updates: false}   # by system or entity, where the device doesn't say it; false is nowhere
+upkeep:            # jobs that come round, counted as on Control Room's Upkeep card
+  - {entity: counter.filter_days, done: script.filter_done, name: Furnace filter, room: basement}
+  - {entity: sensor.next_service, soon_days: 30}     # also `full: 100` or `empty: 30` for a level
+bins: {day: thursday, room: patio, at: [8, -4]}      # also `every: 2` with `from: 2026-12-31`, a list of days, `name`,
+                   # `holidays: true` (a day late in a week with a US holiday, or a list of dates)
+weather: weather.home    # false for none; the first weather entity by itself
+power_total: sensor.home_power
+low_battery: 20
+effects: true      # false: nothing moves by itself
+wall: false        # true: start as a wall screen
+height: 640px      # only in a sections view; a panel view fills the screen
+```
+
+- x runs right and y runs down the drawing. An opening's `at` is its distance along the wall from `from`.
+- `area` is a Home Assistant area id; without it, a room matches an area of the same name.
+- Rooms outside are `outdoor: true`. Mark one that stands well apart from the house, such as a shed, `away: true`: the picture stays
+  close on the house, and a sign at its edge leads there. It is drawn when its level is picked, not when all levels are shown.
+- Opening types: door, slider, window, garage.
+- `fixtures` on a level are lights that Home Assistant can't switch, such as ones on a pull chain: `- at: [8, 5]`, with a `name` if you
+  like. They show as small rings in the Lights layer and aren't counted. Give one an `entity`, or the level a
+  `fixtures_entity` for all of them, when they are wired to a switch that Home Assistant knows: they then light up with it.
+- Floors: wood, tile, carpet, concrete, stone, deck, ground. Optional per level: `furniture` (boxes; `shape: roof` for a gable roof, `shape: round` for a tank, `z` to raise one) and `stairs` (`down: true` for a flight that leads down, `rise` for how high the drawn part climbs).
+- Kinds: light, lock, door, window, garage, climate, temperature, motion, leak, smoke, camera, media, fan, cover, power,
+  switch, sensor. Without `kind` it comes from the entity. A `switch` whose name says light, lamp, sconce or christmas
+  is taken for a light: a guess to correct with `kind: switch` or `hide`.
+- `north` on the plan is the compass bearing its top points to (0 is north). With it the sun falls through the right windows and
+  the rain blows the right way.
+- A ceiling fan on an ordinary switch is a fixture with `fan: true`: it is drawn and stays still.
+- Kind `machine` is anything that runs: `runs_above: 20` for a power reading, `running: [Running]` for a word, else "on". It can also
+  have `watts`, `temperature` with `high_warning` and `high_alarm`, `plug`, `alarm` (entities), and `blades: [x, y, height, radius]` for a
+  fan that turns while it runs.
+- `loads: true` on a washer or dryer read from its power shows a basket when a load is done, at `basket: [x, y]`. It reads the last 20
+  hours of history to tell.
+- Kind `power` is a circuit. Give any device `watts` to show it in the Power view; `part_of: <circuit>` keeps it from counting twice.
+- Light groups are left out when they list their members, since the members are shown.
+
+## Changing the picture
+
+Administrators can edit it with the pencil on the picture, with **Move or change** in a device's menu, or on the **3D home** page of the
+Control Room Center (0.4.0 or later). Tap a symbol to change it, drag it to move it (or nudge it with the arrow keys). You can add a
+device, a light without a switch or a reminder, tie a symbol to another entity, choose its symbol, name, height and what a tap does, and
+take it out again. There is undo and redo. **Save** writes the card back to its dashboard after making a backup, and refuses when the
+dashboard was changed somewhere else in the meantime.
+
+The same in the configuration, for each entry of `devices`: `icon` (a symbol's name), `tap: toggle | ask | menu`, `kind`, `name`,
+`room`, `at`, `opening`, `reach` (how far a light shines, in feet).
+
+## Using it
+
+A tap switches: a light, a fan, a plug, a speaker, or in the Lights view a room's number for all its lights. What lets someone in,
+moves something heavy or stops equipment asks first: unlocking, the garage door, a machine's plug. What has nothing to switch opens its
+menu. Hold anything, in the picture or in the list, for its menu, with what that thing can do: brightness, warmth and color, a fan's
+speeds and direction, playing, volume and source, a thermostat's modes, a cover's position, a timer to turn it off, since when and by
+whom, and Details. Doors, garage doors and fans in the model itself can be tapped and held too, and holding a floor opens the room's
+menu. "All off" and "everything off" are held until they fill; they are lights, fans and players, never a plug.
+
+A room with an alarm is outlined and marked with it; the marker opens the same choices as the alarm list, and an alarm quieted in
+one is quiet in both. A small grey marker means something to do there: a job that is due, laundry, bins, a silent device, a low battery.
+
+The **wall screen** button fills the screen with the picture and a clock. A minute after the last touch it goes back to the whole
+house, and it dims from 10 at night to 6 in the morning. Adding `?wall` to the address starts it that way.
+
+Nothing is drawn while nothing changes. Fans and weather stop when the card is out of sight or the device asks for reduced motion.
+
+## Colours
+
+Grey is normal, as in the rest of Control Room: blue is open, unlocked or running, amber a warning, red an alarm. Lights are the
+exception and glow in their own colour.
+
+## Other people's work in here
+
+three.js 0.187.0 (MIT, `vendor/LICENSE-three.txt`); icon outlines from Material Design Icons (Apache 2.0).
+
+## Looks
+
+`surface` on a piece of `furniture` draws it as `planks`, `tile`, `carpet`, `concrete`, `grass`, `siding`, `battens`, `brick`, `ribs`,
+`shingles`, `blocks` or `louvers`; `shape` is `box`, `round`, `roof` or `bush`. A level can have `ground: {color, surface}` for what lies
+around it and `siding: {color, surface}` for the outside of its walls, and a room its own `color`.

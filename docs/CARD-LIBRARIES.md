@@ -25,7 +25,7 @@ my-cards/
 | `id` | lowercase letters, digits and dashes; must match `createLibrary({ id })` |
 | `name`, `version`, `description`, `author`, `homepage` | shown in the Center |
 | `entry` | the module the loader imports (default `index.js`) |
-| `cards` | `[{type, name, description}]`; `type` is the custom element name (it must contain a dash) |
+| `cards` | `[{type, name, description, center}]`; `type` is the custom element name (it must contain a dash); `center` is optional, see [below](#an-editor-in-the-center) |
 | `permissions` | the coordinator actions its cards may request (exact names or `prefix.*`; never `system.*`) |
 | `listens` | the coordinator events its cards may hear (e.g. `maintenance.report`) |
 | `requires_packs` | `[{id, min_version}]`, information for the Center |
@@ -82,6 +82,14 @@ Lit is re-exported from the SDK, so libraries need no build step and no copy of 
 
 Everything else is listed in [ACTIONS.md](ACTIONS.md). A request outside the manifest is refused, and the Center
 shows each library's permissions.
+
+## An editor in the Center
+
+A card with `"center": {"label": "3D home"}` gets a page of its own in the Center, under that label. The page finds the
+dashboards that hold the card, creates the card's own element with its configuration, and sets
+`centerEditor = {title, save(config)}` on it. The card then shows itself ready to edit and calls `save` with a whole new
+configuration. The Center checks that the dashboard hasn't changed, makes a backup and saves; `save` rejects with a
+readable message when it couldn't. The built-in `home-3d` library works this way.
 
 ## Holding a pack's card
 

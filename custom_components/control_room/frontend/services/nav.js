@@ -3,7 +3,7 @@
 
 import { CRError, ERR, defineModule } from "../core/contracts.js";
 
-const PAGES = new Set(["board", "cards", "settings", "advanced"]);
+const PAGES = new Set(["board", "cards", "settings", "advanced", "library"]);
 /** The pages before 0.2.0 (bookmarks, and cards that still ask for them). */
 const FORMER = { overview: "board", organizer: "board", maintenance: "board", libraries: "cards", diagnostics: "advanced" };
 
