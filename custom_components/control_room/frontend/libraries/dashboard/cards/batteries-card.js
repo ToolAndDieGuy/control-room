@@ -90,7 +90,8 @@ export class BatteriesCard extends PackCard {
         ${model?.model ? `Device: ${[model.manufacturer, model.model].filter(Boolean).join(" ")}.` : nothing}
       </div>
       ${this.button("I changed it", { tap: () => ((this._open = undefined), this.ask("journal.add", { text: `Changed the battery: ${read.name}`, kind: "done", about: id }, "Written in the log")) }, { icon: "mdi:battery-sync-outline" })}
-      ${this.button("Details", { tap: () => this.details(id) }, { icon: "mdi:information-outline" })}`;
+      ${this.button("Details", { tap: () => this.details(id) }, { icon: "mdi:information-outline" })}
+      ${this.locate({ entities: [id] })}`;
   }
 
   _line(read) {

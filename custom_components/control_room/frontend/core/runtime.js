@@ -20,6 +20,7 @@ import cards from "../services/cards.js";
 import maintenance from "../services/maintenance.js";
 import notify from "../services/notify.js";
 import nav from "../services/nav.js";
+import places from "../services/places.js";
 import control from "../services/control.js";
 import history from "../services/history.js";
 import home from "../services/home.js";
@@ -42,6 +43,7 @@ export const SERVICES = Object.freeze([
   maintenance,
   notify,
   nav,
+  places,
   control,
   history,
   home,

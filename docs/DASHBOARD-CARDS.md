@@ -162,7 +162,7 @@ buttons:  # the usual fix, on the line itself
   - { system: Mailbox, text: Got it, entity: input_boolean.mail_waiting, to: "off" }
 ```
 
-Tap a line to open its page. Hold it for the rest: its details, and quieting it on the dashboard until it clears or for a while (alerts Home Assistant sends still go out). One that keeps coming and going is called out.
+Tap a line to open its page. Hold it for the rest: its details, where it is in the 3D home (when there is one), and quieting it on the dashboard until it clears or for a while (alerts Home Assistant sends still go out). One that keeps coming and going is called out.
 
 The alarm sensor is one of your own: its state is how many alarms there are, and its `items` attribute lists them, each with `p` (1 alarm, 2 warning, 3 advisory), `sys` and `msg` (its name and text), `icon`, `entity` (what to show when it's held), `view` (the page to open: `power`, or a full path), `since` (an ISO time) and `k` (a name for the check behind it that stays the same while the text changes; without one, the text itself is used).
 

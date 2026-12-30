@@ -7,7 +7,7 @@
 //   buttons:                             the usual fix, on the line itself
 //     - { system: Mailbox, text: Got it, entity: input_boolean.mail_waiting, to: "off" }
 //
-// Tap a line to open its page. Hold it for the rest: its details, and quieting it on the dashboard until it clears or
+// Tap a line to open its page. Hold it for the rest: its details, where it is in the 3D home (when there is one), and quieting it on the dashboard until it clears or
 // for a while (alerts Home Assistant sends still go out). One that keeps coming and going is called out.
 //
 // The alarm sensor is one of your own: its state is how many alarms there are, and its `items` attribute lists them, each
@@ -101,7 +101,8 @@ export class AlarmsCard extends PackCard {
           ? this.button("Show it again", { tap: () => ((this._open = undefined), this.ask("alarms.unquiet", { key: item.quiet.key })) }, { icon: "mdi:bell-outline" })
           : html`${item.level === "alarm" ? nothing : this.button("Quiet until it clears", { tap: () => this._quiet(item, null) }, { icon: "mdi:bell-sleep-outline" })}
             ${this.button(`Quiet for ${plural(hours, "hour")}`, { tap: () => this._quiet(item, Date.now() + hours * HOUR) }, { icon: "mdi:bell-sleep-outline" })}`
-      }`;
+      }
+      ${this.locate({ entities: [item.entity], system: item.system, back: "Back to the alarms" })}`;
   }
 
   _line(item, past) {

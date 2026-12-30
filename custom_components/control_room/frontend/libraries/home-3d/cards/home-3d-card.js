@@ -91,6 +91,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._notes = false; // whether the blue lines are unfolded
     this._works = new Map(); // entity -> {text, level: "busy" | "warning", retry}
     this._home = NO_HOME; // quieted alarms and timed actions, shared with Control Room's other cards
+    this._from = this._target = this._marked = null; // shown from another card: where from, what, and which symbol is marked
     this._alarms = [];
     this._quieted = [];
     this._batteries = [];
@@ -170,6 +171,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._sort();
     this._chores = this._findChores();
     this._stale = this._fresh = false;
+    if (this._target) this._arrive();
     this._goOn();
   }
 
@@ -325,7 +327,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     view.update({
       readings: this._draft ? this._thingReadings() : this._readings,
       works: this._works,
-      picked: this._draft ? this._picked : (this._menu?.entity ?? null),
+      picked: this._draft ? this._picked : (this._menu?.entity ?? this._marked ?? null),
       day: daylight(this.hass),
       layer: this._layer,
       placing: Boolean(this._draft),
@@ -395,7 +397,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   connectedCallback() {
     super.connectedCallback();
-    this._stop = this.cr?.on?.("home.changed", (home) => (this._home = home));
+    const stops = [this.cr?.on?.("home.changed", (home) => (this._home = home)), this.cr?.on?.("places.changed", this._aim)];
+    this._stop = () => stops.forEach((stop) => stop?.());
+    this.cr?.request("places.current").then(this._aim).catch(() => {});
     this.cr?.request("home.state").catch(() => {});
     this._ticking = setInterval(this._tick, 20000);
     setTimeout(this._tick, 1500); // once the devices are placed
@@ -438,6 +442,41 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     }
     // Ten times the power is one step stronger, so a lamp still shows next to a dryer.
     return new Map([...all].map(([id, w]) => [id, { color: "#9b7fe0", by: Math.min(0.75, 0.12 + 0.17 * Math.log10(w)) }]));
+  }
+
+  // ---- shown from elsewhere ----
+
+  /** Another card asked for something on this page (services/places.js); null once this page is left. */
+  _aim = (target) => {
+    if (this.keeper || (target && target.path !== location.pathname)) return;
+    this._from = target?.from ? target : null;
+    if (!target) this._marked = null;
+    else if (target.id !== this._aimed) this._target = target;
+    this.requestUpdate("_layer");
+  };
+
+  /** Go to what was asked for: its room, its symbol marked, its alarm open. Nothing is switched. */
+  _arrive() {
+    const t = this._target;
+    this._target = null;
+    this._aimed = t.id;
+    if (this._draft) return void this._say("Finish editing first, then ask for it again.");
+    const ids = [t.entity, ...t.entities].filter(Boolean);
+    const deviceOf = (id) => this.hass.entities?.[id]?.device_id;
+    const alarm = t.system && this._alarms.find((a) => a.system === t.system && (!t.entities.length || t.entities.includes(a.entity)));
+    const device =
+      this._placed.find((d) => ids.includes(d.entity)) ??
+      this._placed.find((d) => entitiesOf(d).some((id) => ids.includes(id))) ??
+      this._placed.find((d) => deviceOf(d.entity) && ids.some((id) => deviceOf(id) === deviceOf(d.entity)));
+    const room = alarm?.room ?? t.room ?? device?.room ?? null;
+    this._wake(null);
+    if (room && this._levelOf(room)) this._pickRoom(room);
+    if (device && device.room === room) {
+      this._marked = device.entity;
+      if (!inLayer(device, this._layer)) this._layer = device.layer;
+    }
+    if (alarm) this._open = `alarm:${quietKey(alarm)}`;
+    this.updateComplete.then(() => this.renderRoot.querySelector(".drawer, .spot")?.scrollIntoView({ block: "nearest" }));
   }
 
   // ---- doing things ----
@@ -579,6 +618,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._room = id;
     this._open = null;
     this._menu = null;
+    this._marked = null;
     if (id && this._level) this._level = this._levelOf(id).id;
     this.renderRoot.querySelector(".list")?.scrollTo({ top: 0 });
   }
@@ -650,7 +690,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           ${LAYERS.map((l) => this._seg(l.name, this._layer === l.id, () => ((this._layer = l.id), (this._open = this._menu = null)), l.icon))}
         </div>
       </div>
-      <div class="list">${this._draft ? this._renderEdit() : this._room ? this._renderRoom() : this._renderHome()}</div>
+      <div class="list">${this._from && !this._draft ? html`<button type="button" class="option from" .press=${{ tap: () => this.cr.request("places.back").catch(() => {}) }}>${icon("back")}${this._from.back}</button>` : nothing}${this._draft ? this._renderEdit() : this._room ? this._renderRoom() : this._renderHome()}</div>
       ${this._menu ? renderMenu(this) : nothing}
     </div></ha-card>`;
   }
@@ -744,6 +784,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._open = this._menu = null;
     this._level = id;
     this._room = null;
+    this._marked = null;
   }
 
   _pressButton(label, press, cls = "act", what = null) {
@@ -1024,7 +1065,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     const timer = this._timer(d.entity);
     const battery = this._batteries.find((b) => b.of === d.entity && b.low);
     const text = work ? `${work.text}${work.retry ? ", tap to try again" : ""}` : [r.text, timer ? `off at ${this._clock(Date.parse(timer.at))}` : "", battery ? `battery ${battery.percent}%` : ""].filter(Boolean).join(", ");
-    return html`<li data-level=${work?.level === "warning" ? "warning" : r.level} class="${r.missing ? "missing" : ""} ${this._menu?.entity === d.entity ? "open" : ""}">
+    return html`<li data-level=${work?.level === "warning" ? "warning" : r.level} class="${r.missing ? "missing" : ""} ${this._menu?.entity === d.entity ? "open" : ""} ${this._marked === d.entity ? "spot" : ""}">
       <button type="button" class="what" title=${tap ? `Tap: ${tap.label.toLowerCase()}. Hold: more` : "Tap for more"} .press=${{ tap: (el) => this._tap(d, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>
         ${icon(r.icon)}<span>${r.name}<small>${text}</small></span>
       </button>
@@ -1244,6 +1285,8 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     @keyframes fill { from { transform: scaleX(0); } }
     button { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .list > .from { position: sticky; top: 0; z-index: 3; margin-bottom: 8px; background: color-mix(in srgb, var(--h3-card) 86%, var(--h3-ink)); }
+    .devices .spot { box-shadow: inset 3px 0 var(--h3-accent); padding-inline-start: 10px; }
     .drawer { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 14px 34px; }
     .drawer p { flex: 1 0 100%; margin: 0; font-size: 14px; color: var(--h3-soft); }
     .attention .drawer { padding: 8px 0 8px 12px; }

@@ -15,7 +15,8 @@ module and reached only through the coordinator; a module may request only what 
 | `cards` | `cards.create`, `cards.host`, `cards.editor`, `cards.elements`, `cards.preview`, `cards.catalog`, `cards.availability`, `cards.helpers` | `ha.getHass`, `packs.list`, `packs.ensureLoaded`, `libraries.cards` | — | — |
 | `maintenance` | `maintenance.report`, `maintenance.scan`, `maintenance.checkTemplates`, `maintenance.plan`, `maintenance.applyRenames`, `maintenance.syncParked`, `maintenance.baseline`, `maintenance.planRemoval`, `maintenance.removeEntity`, `maintenance.park`, `maintenance.ignore` | `ha.callWS`, `ha.subscribe`, `dashboard.load`, `dashboard.save`, `settings.get`, `settings.update` | `maintenance.report`, `maintenance.applied` | — |
 | `notify` | `notify.toast`, `notify.confirm` | — | — | — |
-| `nav` | `nav.go`, `nav.current`, `nav.openDashboard`, `nav.openHA`, `nav.details` | `dashboard.target` | `nav.changed` | — |
+| `nav` | `nav.go`, `nav.current`, `nav.openDashboard`, `nav.openHA`, `nav.back`, `nav.details` | `dashboard.target` | `nav.changed` | — |
+| `places` | `places.find`, `places.show`, `places.current`, `places.back` | `ha.getHass`, `dashboard.load`, `nav.openHA`, `nav.back` | `places.changed` | `nav.changed`, `dashboard.saved` |
 | `control` | `control.run`, `control.call`, `control.many`, `control.start` | `ha.callService`, `ha.getStates`, `ha.waitFor` | `control.result` | — |
 | `history` | `history.trend`, `history.states`, `history.daily`, `history.events`, `history.items` | `ha.callWS` | — | — |
 | `home` | `home.state` | `ha.subscribe` | `home.changed` | — |
@@ -38,6 +39,7 @@ module and reached only through the coordinator; a module may request only what 
 - **maintenance**: The maintenance report (live) and its fixes: renames, parked tiles, baseline.
 - **notify**: Toasts (Home Assistant's own) and confirmation dialogs.
 - **nav**: Navigation inside the Center, to the dashboard, and to any Home Assistant page.
+- **places**: Finds where a device stands in the 3D home, and opens it there, with a way back.
 - **control**: Commands with feedback: sends an action and watches the entity until it has really happened.
 - **history**: The past, asked for sparingly: numbers, states, daily figures and the logbook, gathered, cached and shared.
 - **home**: What the cards share across the home, live: quieted alarms, the operator log and timed actions.
@@ -57,7 +59,7 @@ Permissions: `maintenance.scan`, `nav.go`, `notify.toast`, `notify.confirm`, `ha
 
 ## The built-in card library `dashboard`
 
-Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.details`, `control.run`, `control.call`, `control.many`, `control.start`, `history.trend`, `history.states`, `history.daily`, `history.events`, `history.items`, `home.state`, `alarms.quiet`, `alarms.unquiet`, `journal.add`, `journal.remove`, `later.add`, `later.cancel`, `mine.get`, `mine.set`, `functions.pause`, `functions.resume`, `functions.saveVersion`, `functions.useVersion`, `functions.goBack`, `maintenance.park`, `updates.install`, `updates.skip`, `updates.offer`, `updates.waiting`, `updates.restart`
+Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.details`, `places.find`, `places.show`, `control.run`, `control.call`, `control.many`, `control.start`, `history.trend`, `history.states`, `history.daily`, `history.events`, `history.items`, `home.state`, `alarms.quiet`, `alarms.unquiet`, `journal.add`, `journal.remove`, `later.add`, `later.cancel`, `mine.get`, `mine.set`, `functions.pause`, `functions.resume`, `functions.saveVersion`, `functions.useVersion`, `functions.goBack`, `maintenance.park`, `updates.install`, `updates.skip`, `updates.offer`, `updates.waiting`, `updates.restart`
 
 - `custom:cr-situation`: The top of the page: the time, how the house is in one line, the weather, who's home and what's running.
 - `custom:cr-recap`: What came and went since you were last here: alarms, doors, jobs done, notes. Hides itself when there's nothing.
@@ -89,6 +91,6 @@ Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.det
 
 ## The built-in card library `home-3d`
 
-Permissions: `dashboard.load`, `dashboard.patch`, `control.run`, `control.call`, `later.add`, `later.cancel`, `alarms.quiet`, `alarms.unquiet`, `history.states`, `home.state`, `journal.add`, `nav.openHA`, `notify.toast`
+Permissions: `dashboard.load`, `dashboard.patch`, `control.run`, `control.call`, `later.add`, `later.cancel`, `alarms.quiet`, `alarms.unquiet`, `history.states`, `home.state`, `journal.add`, `nav.openHA`, `places.current`, `places.back`, `notify.toast`
 
 - `custom:home-3d-card`: The home as a 3D model: tap a light to switch it, hold it for its menu, tap a room for everything in it, and see alarms, doors and running equipment where they are.

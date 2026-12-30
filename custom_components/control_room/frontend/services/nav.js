@@ -11,7 +11,7 @@ export default defineModule({
   id: "nav",
   kind: "service",
   description: "Navigation inside the Center, to the dashboard, and to any Home Assistant page.",
-  provides: ["nav.go", "nav.current", "nav.openDashboard", "nav.openHA", "nav.details"],
+  provides: ["nav.go", "nav.current", "nav.openDashboard", "nav.openHA", "nav.back", "nav.details"],
   requires: ["dashboard.target"],
   emits: ["nav.changed"],
   create(ctx) {
@@ -57,6 +57,10 @@ export default defineModule({
           if (typeof path !== "string" || !path.startsWith("/")) throw new CRError(ERR.INVALID, "nav.openHA needs a path starting with /");
           go(path);
           return current();
+        },
+        "nav.back": () => {
+          globalThis.history?.back();
+          return true;
         },
       },
       start() {

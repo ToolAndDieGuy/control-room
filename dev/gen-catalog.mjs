@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FRONTEND = join(root, "custom_components/control_room/frontend");
-const SERVICES = ["ha", "settings", "dashboard", "backups", "libraries", "packs", "cards", "maintenance", "notify", "nav", "control", "history", "home", "alarms", "journal", "later", "mine", "functions", "updates"];
+const SERVICES = ["ha", "settings", "dashboard", "backups", "libraries", "packs", "cards", "maintenance", "notify", "nav", "places", "control", "history", "home", "alarms", "journal", "later", "mine", "functions", "updates"];
 const LIBRARIES = ["core", "dashboard", "home-3d"];
 
 export async function catalog() {

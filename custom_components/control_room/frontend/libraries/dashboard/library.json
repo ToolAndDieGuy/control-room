@@ -148,6 +148,8 @@
     "notify.toast",
     "nav.openHA",
     "nav.details",
+    "places.find",
+    "places.show",
     "control.run",
     "control.call",
     "control.many",

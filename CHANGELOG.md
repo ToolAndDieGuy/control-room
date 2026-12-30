@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.4 (2026-12-30)
+
+- **From an alarm to the device in the 3D home.** Open an alarm (hold it), a silent device or a battery on the dashboard and press
+  **Show in the 3D home**: the 3D home opens on the right room with the device marked and the alarm open. **Back** returns to where you
+  were. Nothing is switched, and the address holds nothing about your home. Something without a place in the 3D home has no button.
+- No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
+
 ## 0.4.3 (2026-12-30)
 
 Fixes from an outside review of 0.4.2.

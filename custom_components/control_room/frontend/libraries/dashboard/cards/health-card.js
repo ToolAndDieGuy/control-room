@@ -111,7 +111,8 @@ export class HealthCard extends PackCard {
       </div>
       ${reloads ? this.button(`Hold: reload ${this._platform(platform)}${kin > 1 ? ` (${kin} devices)` : ""}`, { hold: () => this._reload(group), confirm: true, tap: this.hint(`reload ${this._platform(platform)}`) }, { icon: "mdi:refresh" }) : nothing}
       ${group.device ? this.button("Its device page", { tap: () => this.page(`/config/devices/device/${group.device}`) }, { icon: "mdi:devices" }) : this.button("Details", { tap: () => this.details(id) }, { icon: "mdi:information-outline" })}
-      ${this.isAdmin && group.kind !== "integration" ? this.button("Put it away", { tap: () => this._putAway(group, true) }, { icon: "mdi:archive-arrow-down-outline" }) : nothing}`;
+      ${this.isAdmin && group.kind !== "integration" ? this.button("Put it away", { tap: () => this._putAway(group, true) }, { icon: "mdi:archive-arrow-down-outline" }) : nothing}
+      ${group.kind === "integration" ? nothing : this.locate({ entities: group.ids })}`;
   }
 
   _line(group, whole) {

@@ -22,6 +22,7 @@ flowchart LR
     C --- CA[cards]
     C --- N[notify]
     C --- NV[nav]
+    C --- PL[places]
     C --- CT[control, later,<br/>functions, updates]
     C --- HI[history]
     C --- HO[home, alarms,<br/>journal, mine]

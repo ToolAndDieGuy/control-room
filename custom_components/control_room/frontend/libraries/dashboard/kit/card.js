@@ -40,6 +40,7 @@ export class PackCard extends ControlRoomCard {
     this._heldAt = new Map(); // entity -> when that was fetched
     this._asked = new Set(); // whose is wanted next: since() was asked about them
     this._stop = [];
+    this._places = new Map(); // what a drawer is about -> where it is in the 3D home
   }
 
   createRenderRoot() {
@@ -255,8 +256,33 @@ export class PackCard extends ControlRoomCard {
     if (path) this.cr.request("nav.openHA", { path }).catch(() => {});
   }
 
+  /**
+   * For a drawer: a button that shows these entities (or an alarm's system) in the 3D home, for each 3D home that has a
+   * place for them. None has: no button. `back` is what the button that leads back here says.
+   */
+  locate({ entities = [], system = null, back = "Back to the list" }) {
+    const wanted = { entities: entities.filter(Boolean), system };
+    if (!wanted.entities.length && !system) return nothing;
+    const key = JSON.stringify(wanted);
+    if (!this._places.has(key)) {
+      this._places.set(key, []);
+      this.cr
+        .request("places.find", wanted)
+        .then((places) => {
+          this._places.set(key, places);
+          if (places.length) this.requestUpdate();
+        })
+        .catch(() => this._places.delete(key));
+    }
+    const places = this._places.get(key);
+    return places.map(({ path, title }) =>
+      this.button(places.length > 1 ? `Show in ${title}` : "Show in the 3D home", { tap: () => this.ask("places.show", { ...wanted, path, back }) }, { icon: "mdi:home-search-outline" }),
+    );
+  }
+
   toggleOpen(key) {
     this._open = this._open === key ? undefined : key;
+    this._places.clear(); // looked up again each time a drawer opens
   }
 
   /** Hide the whole card (nothing to show); Home Assistant closes the gap. */

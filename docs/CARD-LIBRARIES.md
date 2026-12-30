@@ -78,6 +78,7 @@ Lit is re-exported from the SDK, so libraries need no build step and no copy of 
 | `cards.create` | make any card (a pack's, Home Assistant's) to hold inside yours |
 | `notify.toast`, `notify.confirm` | tell or ask the person (confirm supports press-and-hold) |
 | `nav.go`, `nav.openDashboard` | open a Center page or a dashboard view |
+| `places.find`, `places.show`, `places.back` | where a device stands in the 3D home, open it there, and go back |
 | `maintenance.scan`, `maintenance.plan`, `maintenance.syncParked` | the maintenance utility |
 
 Everything else is listed in [ACTIONS.md](ACTIONS.md). A request outside the manifest is refused, and the Center
