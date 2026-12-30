@@ -21,7 +21,9 @@ ENTITY_KEYS = frozenset({"entity", "entities", "entity_id", "camera_image", "ima
 CARD_LIST_KEYS = frozenset({"cards", "badges"})
 # Control Room's own cards name entities under their own keys (`weather: weather.home`, `watts: sensor.tv_power`), so
 # in them every entity id counts, wherever it stands, but for these keys: actions, patterns and words.
-OWN_CARD = "custom:cr-"
+OWN_CARD = ("custom:cr-", "custom:home-3d-card")
+OWN_CARD_LEFT_OUT = frozenset({"hide"})  # a list of what the card must not show: nothing is missing when one of these is gone
+OWN_CARD_MAPS = frozenset({"alarm_rooms"})  # entities as keys: {sensor.freezer: basement}
 OWN_CARD_WORDS = frozenset({"action", "perform_action", "service", "match", "name", "title", "text", "type", "navigation_path"})
 OWN_LIVE_VALUE = re.compile(r"\[\[([a-z_][a-z0-9_]*\.[a-z0-9_]+)(?:\|[^\]]*)?\]\]")
 TEMPLATE_MARK = re.compile(r"\{\{|\{%|\{#")
@@ -186,6 +188,10 @@ def extract(config: dict[str, Any], *, domains: Iterable[str], exclude: Iterable
             ours = card is not None and str(card.get("type")).startswith(OWN_CARD)
             for key, value in node.items():
                 child = (*path, key)
+                if ours and key in OWN_CARD_LEFT_OUT:
+                    continue
+                if ours and key in OWN_CARD_MAPS and isinstance(value, dict):
+                    from_key(list(value), child)
                 if key in ENTITY_KEYS or (ours and key not in OWN_CARD_WORDS):
                     from_key(value, child)
                 walk(value, child, key, card, card_path)

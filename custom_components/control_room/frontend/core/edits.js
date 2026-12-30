@@ -7,7 +7,7 @@ const CARD_LISTS = new Set(["cards", "badges"]);
 const ROW_LISTS = new Set(["entities", "chips", "elements", "features", "series"]);
 // In Control Room's own cards an entity stands under many names (`temperature: sensor.x`, `facts: [sensor.x]`), and what
 // it takes along is known: its own row, or just that one setting. These have nothing to show without their list.
-const isOwnCard = (node) => typeof node?.type === "string" && node.type.startsWith("custom:cr-") && node.type !== "custom:cr-level-frame";
+const isOwnCard = (node) => typeof node?.type === "string" && (node.type.startsWith("custom:cr-") || node.type === "custom:home-3d-card") && node.type !== "custom:cr-level-frame";
 const NEED_ENTITIES = new Set(["readings", "controls", "entry", "climate", "trend", "runtime", "table", "machine", "settings", "upkeep", "next"].map((name) => `custom:cr-${name}`));
 const LEGACY_LIST = /\{%-?\s*set\s+(refs|known)\s*=\s*\[/;
 const isLegacyCheck = (node) => node?.type === "markdown" && typeof node.content === "string" && LEGACY_LIST.test(node.content);
@@ -55,7 +55,8 @@ export function planRemoval(config, entityId) {
       removed.push({ path: pathString(path), kind: "card" });
       return GONE;
     }
-    if ((own || ROW_LISTS.has(list)) && node.entity === entityId) {
+    // (a light on the 3D plan stays where it hangs, it only follows nothing any more)
+    if ((own || ROW_LISTS.has(list)) && list !== "fixtures" && node.entity === entityId) {
       removed.push({ path: pathString(path), kind: "row" });
       return GONE;
     }
@@ -68,6 +69,10 @@ export function planRemoval(config, entityId) {
     const out = {};
     let emptied = false;
     for (const [key, value] of Object.entries(node)) {
+      if (inOwn && key === entityId) {
+        removed.push({ path: pathString([...path, key]), kind: "row" });
+        continue;
+      }
       if (key === "card" && value && typeof value === "object" && value.entity === entityId) {
         removed.push({ path: pathString([...path, key]), kind: "card" });
         emptied = true;

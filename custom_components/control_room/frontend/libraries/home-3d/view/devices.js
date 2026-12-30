@@ -155,7 +155,8 @@ export function placeDevices(plan, listed, hass, { auto = true, hide = [] } = {}
   }
 
   if (auto) {
-    const known = new Set([...listed.map((d) => d.entity), ...hide]);
+    // A freezer's own thermometer says nothing about the room it stands in.
+    const known = new Set([...listed.flatMap(entitiesOf), ...hide]);
     for (const id of Object.keys(states).sort()) {
       if (known.has(id)) continue;
       const entry = hass.entities?.[id];
@@ -349,16 +350,35 @@ function readKind(device, hass, now) {
 
 const longFor = (ms) => (ms < 48 * 3600000 ? `${Math.round(ms / 3600000)} hours` : `${Math.round(ms / 86400000)} days`);
 
-/** What a room uses: its power readings, less what another reading here already counts (`part_of`). */
+/** What these use together: their power readings, less what another one of them already counts (`part_of`), as long as that one reports. */
 export function roomWatts(devices, readings) {
   let sum = null;
+  const by = new Map(devices.map((d) => [d.entity, d]));
+  const counted = (d) => {
+    const seen = new Set([d.entity]);
+    for (let up = by.get(d.part_of); up && !seen.has(up.entity); up = by.get(up.part_of)) {
+      if (Number.isFinite(readings.get(up.entity)?.watts)) return true;
+      seen.add(up.entity);
+    }
+    return false;
+  };
   for (const d of devices) {
-    if (d.part_of || !(d.kind === "power" || d.watts)) continue;
+    if (!(d.kind === "power" || d.watts) || counted(d)) continue;
     const w = readings.get(d.entity)?.watts;
     if (Number.isFinite(w)) sum = (sum ?? 0) + w;
   }
   return sum;
 }
+
+/** The one reading that stands for a room's temperature, wherever it is shown: the plan's own choice, else its thermostat, else its first thermometer. */
+export function roomClimate(room, devices, readings) {
+  const here = devices.filter((d) => d.room === room.id && layerOf(d.kind) === "climate" && Number.isFinite(readings.get(d.entity)?.value));
+  const best = here.find((d) => d.entity === room.temperature) ?? here.find((d) => d.kind === "climate") ?? here[0];
+  return best ? readings.get(best.entity) : null;
+}
+
+/** What may be switched together with others. A switch that only sounds like a light by its name, and that nobody listed, may feed anything. */
+export const together = (devices) => devices.filter((d) => d.bulk !== false && !(d.auto && d.entity.startsWith("switch.")));
 
 /** A light's colour as [r, g, b] from 0 to 1: its own when it has one, else from its colour temperature, else warm white. */
 export function lightColor(a) {

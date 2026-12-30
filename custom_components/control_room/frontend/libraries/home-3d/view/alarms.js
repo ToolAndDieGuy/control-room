@@ -39,14 +39,27 @@ export function readAlarms(state) {
   return { status: items.length ? "active" : "clear", items };
 }
 
-/** What an alarm is quieted under. */
-export const quietKey = (item) => (item.key === item.words ? item.key : `${item.key}|${item.words}`).slice(0, 160);
+const saidKey = (item) => (item.key === item.words ? item.key : `${item.key}|${item.words}`).slice(0, 160);
+/** What an alarm is quieted under: its entity, its check and its words. */
+export const quietKey = (item) => (item.entity ? `${item.entity}|${saidKey(item)}` : saidKey(item)).slice(0, 160);
 
 /** Split off what's quieted: until a time, or until it clears (one that came back since isn't quiet any more). */
 export function applyQuiet(items, quiet = [], now = Date.now()) {
   const by = new Map(quiet.map((entry) => [entry.key, entry]));
-  const older = (item, entry) => (entry && (!entry.name || withoutNumbers(entry.name) === item.words) ? entry : null);
-  const found = (item) => by.get(quietKey(item)) ?? older(item, by.get(item.key));
+  const said = (item) => `${item.system}: ${item.message}`.slice(0, 200);
+  // Two that differ only by a number ("Door 1 open", "Door 2 open") under one key: then it is only the one it was said of.
+  const alone = (item, keyOf) => items.filter((other) => keyOf(other) === keyOf(item)).length === 1;
+  const kept = (item, keyOf) => {
+    const entry = by.get(keyOf(item));
+    return entry && (alone(item, keyOf) || entry.name === said(item)) ? entry : null;
+  };
+  // before 0.3.1 it was kept under the check's name alone: then only if it said the same
+  const older = (item) => {
+    const entry = by.get(item.key);
+    if (!entry || (entry.name && withoutNumbers(entry.name) !== item.words)) return null;
+    return alone(item, saidKey) || entry.name === said(item) ? entry : null;
+  };
+  const found = (item) => kept(item, quietKey) ?? kept(item, saidKey) ?? older(item); // before 0.4.3: without its entity
   const isQuiet = (item) => {
     const entry = found(item);
     if (!entry) return false;

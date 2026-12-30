@@ -7,7 +7,7 @@ import { ICONS } from "./icons.js";
 import { Effects } from "./effects.js";
 import { Moves } from "./moves.js";
 import { sunbeams } from "./sun.js";
-import { inLayer, roomWatts, wattText } from "./devices.js";
+import { inLayer, roomClimate, roomWatts, wattText } from "./devices.js";
 
 const MAX_LIGHTS = 10; // per room, and again for all of outdoors
 const GAP = 9; // feet between two levels laid side by side
@@ -439,7 +439,7 @@ export class HomeView {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "chip";
-      chip.press = { tap: (el) => this.on.chip(room.id, el), hold: (el) => this.held(() => this.on.chipHold(room.id, el)) };
+      chip.press = { tap: (el) => this.on.chip(room.id, el, el.dataset.warns === "1"), hold: (el) => this.held(() => this.on.chipHold(room.id, el)) };
       this.overlay.append(chip);
       this.chips.set(room.id, chip);
       if (!room.away) continue;
@@ -687,27 +687,29 @@ export class HomeView {
     }
     for (const [id, chip] of this.chips) {
       const here = this.devices.filter((d) => d.room === id);
-      const { text, on, level } = this.summary(here, Boolean(this.troubles.get(id)?.first));
+      const { room } = this.rooms.get(id);
+      const { text, on, level, warns } = this.summary(room, here, Boolean(this.troubles.get(id)?.first));
       chip.textContent = text;
       chip.classList.toggle("on", on);
       chip.classList.toggle("quiet", text === "0");
       chip.classList.toggle("wide", text.length > 3);
       chip.dataset.level = level;
       chip.dataset.empty = text === "" ? "1" : "";
-      const name = this.rooms.get(id).room.name;
-      chip.title = name;
-      chip.setAttribute("aria-label", text ? `${name}: ${text}` : name);
+      chip.dataset.warns = warns ? "1" : ""; // then it leads to what is wrong, and switches nothing
+      const { name } = room;
+      chip.title = warns ? `${name}: ${warns}` : name;
+      chip.setAttribute("aria-label", warns ? `${name}: ${warns}` : text ? `${name}: ${text}` : name);
     }
   }
 
-  summary(devices, marked) {
+  summary(room, devices, marked) {
     const read = (d) => this.readings.get(d.entity);
     const alarm = devices.map(read).find((r) => r?.level === "alarm" || r?.level === "warning");
-    if (alarm && !marked) return { text: "!", on: false, level: alarm.level };
+    if (alarm && !marked) return { text: "!", on: false, level: alarm.level, warns: `${alarm.name}, ${alarm.text}` };
     const mine = devices.filter((d) => inLayer(d, this.layer));
     if (!mine.length) return { text: "", on: false, level: "normal" };
     if (this.layer === "climate") {
-      const t = mine.map(read).find((r) => Number.isFinite(r?.value));
+      const t = roomClimate(room, devices, this.readings);
       return { text: t ? `${Math.round(t.value)}°` : "", on: false, level: "normal" };
     }
     if (this.layer === "power") {

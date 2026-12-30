@@ -2,6 +2,7 @@
 // bottom of the screen. `card` is the home-3d-card it belongs to; what a device can do comes from view/abilities.js.
 import { css, html, nothing } from "/control_room/sdk.js";
 import { HUES, abilities, tapOf } from "../view/abilities.js";
+import { together } from "../view/devices.js";
 import { domainOf, icon } from "./home-3d-card.js";
 
 const TIMERS = [15, 30, 60, 120]; // minutes
@@ -111,10 +112,10 @@ function control(card, entity, c, send) {
 function roomMenu(card, id) {
   const here = card._placed.filter((d) => d.room === id);
   const read = (d) => card._readings.get(d.entity);
-  const lights = here.filter((d) => d.kind === "light" && !read(d).missing);
+  const lights = together(here).filter((d) => d.kind === "light" && !read(d).missing);
   const lit = lights.filter((d) => read(d).on);
   const dim = lit.filter((d) => read(d).dimmable);
-  const all = here.filter((d) => ["light", "fan", "media"].includes(d.kind) && read(d).on);
+  const all = together(here).filter((d) => ["light", "fan", "media"].includes(d.kind) && read(d).on);
   const level = dim.length ? Math.round((dim.reduce((s, d) => s + read(d).brightness, 0) / dim.length) * 100) : 0;
   const name = card._roomName(id);
   return {
@@ -125,7 +126,7 @@ function roomMenu(card, id) {
         <input type="range" min="1" max="100" .value=${String(level)} style="--at:${level}%" @input=${(e) => e.target.style.setProperty("--at", `${e.target.value}%`)}
           @change=${(e) => dim.forEach((d) => card._send(d.entity, "set", Number(e.target.value)))} /></label>` : nothing}
       <div class="pair">
-        ${all.length > lit.length ? card._option("off", "Everything off", () => (card._closeMenu(), card._allOff(all))) : nothing}
+        ${all.length > lit.length ? card._pressButton("Hold: everything off", { hold: () => (card._closeMenu(), card._allOff(all)), confirm: true, tap: card._hint("turn off the lights, fans and players here") }) : nothing}
         ${card._option("top", "Show the room", () => card._pickRoom(id))}
       </div>`,
   };

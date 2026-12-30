@@ -53,6 +53,7 @@ export function readPlan(raw) {
         id: room.id,
         name: room.name ?? room.id,
         area: room.area,
+        ...(room.temperature && { temperature: String(room.temperature) }), // the reading that stands for this room
         floor: room.floor ?? "wood",
         ...(room.color && { color: String(room.color) }),
         outdoor: Boolean(room.outdoor || room.away),

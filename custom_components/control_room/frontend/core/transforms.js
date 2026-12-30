@@ -110,7 +110,15 @@ export function applyRenames(config, renames) {
     if (Array.isArray(node)) return node.map(walk);
     if (node && typeof node === "object") {
       const out = {};
-      for (const [key, value] of Object.entries(node)) out[key] = walk(value);
+      for (const [key, value] of Object.entries(node)) {
+        const name = rules.some((rule) => rule.from === key) ? swap(key) : key;
+        if (name === key || !(name in node)) out[name] = walk(value); // the new one's own setting stays
+      }
+      // The 3D home takes each entity once: when the new one was in it already, that place stays.
+      if (out.type === "custom:home-3d-card" && Array.isArray(out.devices)) {
+        const had = new Set(node.devices.map((d) => d?.entity));
+        out.devices = out.devices.filter((d, i) => d?.entity === node.devices[i]?.entity || !had.has(d.entity));
+      }
       return out;
     }
     return node;

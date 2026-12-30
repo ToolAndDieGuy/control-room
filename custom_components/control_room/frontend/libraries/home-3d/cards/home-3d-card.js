@@ -20,7 +20,7 @@
 import { ControlRoomCard, TOKENS_CSS, css, html, nothing, svg, unsafeCSS } from "/control_room/sdk.js";
 import { ANGLES, HomeView } from "../view/home-view.js";
 import { readPlan, roomAt } from "../view/plan.js";
-import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeDevices, readDevices, readState, readWeather, roomWatts, wattText, wattsOf } from "../view/devices.js";
+import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeDevices, readDevices, roomClimate, together, readState, readWeather, roomWatts, wattText, wattsOf } from "../view/devices.js";
 import { applyQuiet, placeAlarms, quietKey, readAlarms } from "../view/alarms.js";
 import { jobState, jobText, lastLoad, pickup, readBins, readUpkeep } from "../view/chores.js";
 import { sunOver } from "../view/sun.js";
@@ -227,6 +227,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
   }
 
   _clearChore(c) {
+    if (this._inert()) return;
     this._open = null;
     this._seen = { ...this._seen, [c.id]: c.seen };
     keep(SEEN, this._seen);
@@ -234,6 +235,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   /** Run the job's own reset, or set its counter back. */
   async _jobDone({ job, name }) {
+    if (this._inert()) return;
     this._open = null;
     const domain = domainOf(job.done ?? job.entity);
     try {
@@ -292,13 +294,13 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         this._view = new HomeView(stage, {
           pin: (entity, el) => (this._draft ? this._select(entity) : this._pin(entity, el)),
           hold: (entity, el) => !this._draft && this._openMenu({ entity }, el),
-          chip: (room, el) => this._chip(room, el),
-          chipHold: (room, el) => this._openMenu({ room }, el),
+          chip: (room, el, warns) => this._chip(room, el, warns),
+          chipHold: (room, el) => (this._draft ? this._editRoom(room) : this._openMenu({ room }, el)),
           touched: (yes) => {
             this._touched = yes;
             if (yes && this._newHere) keep(MOVED, !(this._newHere = false)); // they know how it moves
           },
-          alarm: (room) => this._showAlarm(room),
+          alarm: (room) => !this._draft && this._showAlarm(room),
           room: (id) => (this._draft ? this._editRoom(id) : this._pickRoom(id)),
           moved: (key, place) => this._moved(key, place),
           shown: () => this.requestUpdate("_layer"),
@@ -353,8 +355,15 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     if (on) this._rest();
   }
 
-  _wake = () => {
-    if (!this._wall) return;
+  /** The first touch of a wall screen at rest only wakes it: whoever taps it may not see yet what they tap. An alarm opens. */
+  _rouse = (e) => {
+    const alarm = this.renderRoot.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest(".beacon")).find(Boolean);
+    this._wake(null);
+    alarm?.press.tap();
+  };
+
+  _wake = (e) => {
+    if (!this._wall || (e?.type === "pointerdown" && this._idle && this.config.wake !== "act")) return; // `_rouse` does it once the finger is up
     this._idle = false;
     clearTimeout(this._resting);
     this._resting = setTimeout(() => this._rest(), IDLE_MS);
@@ -395,12 +404,11 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   _tints() {
     const tints = new Map();
-    for (const d of this._placed) {
-      if (d.layer !== "climate" || !d.room || tints.has(d.room)) continue;
-      const r = this._readings.get(d.entity);
-      if (!Number.isFinite(r?.value)) continue;
+    for (const room of this._plan.levels.flatMap((l) => l.rooms)) {
+      const r = roomClimate(room, this._placed, this._readings);
+      if (!r) continue;
       const c = comfort(r.value, r.unit);
-      tints.set(d.room, { color: c < 0 ? "#3f8fd8" : c > 0 ? "#e2a02c" : "#8b9094", by: c === 0 ? 0.35 : 0.35 + 0.22 * Math.abs(c) });
+      tints.set(room.id, { color: c < 0 ? "#3f8fd8" : c > 0 ? "#e2a02c" : "#8b9094", by: c === 0 ? 0.35 : 0.35 + 0.22 * Math.abs(c) });
     }
     return tints;
   }
@@ -434,8 +442,15 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   // ---- doing things ----
 
+  /** While the picture is being edited nothing in the house is touched, whatever led here. */
+  _inert() {
+    if (this._draft) this._say("Finish editing first. Nothing was switched.");
+    return Boolean(this._draft);
+  }
+
   /** Work a device and say how it went on its own line, like Control Room's other cards. `command`: see view/abilities.js. */
   async _send(entity, command, value) {
+    if (this._inert()) return false;
     const c = typeof command === "string" ? commandOf(command, value) : command;
     this._note(entity, { text: DOING[c.to ?? command] ?? "Setting…", level: "busy" });
     let answer;
@@ -446,11 +461,15 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     } catch (err) {
       answer = { result: "failed", text: err?.message ?? String(err) };
     }
-    if (answer?.result === "done" || answer?.result === "sent") return this._note(entity, null);
+    if (answer?.result === "done" || answer?.result === "sent") {
+      this._note(entity, null);
+      return true;
+    }
     const text = { no_response: "Didn't respond", unfinished: "Started, but didn't finish" }[answer?.result] ?? (answer?.text || "Didn't work");
     const work = { text, level: "warning", retry: () => this._send(entity, command, value) };
     this._note(entity, work);
     setTimeout(() => this._works.get(entity) === work && this._note(entity, null), NOTICE_MS);
+    return false;
   }
 
   _note(entity, work) {
@@ -461,6 +480,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
   }
 
   async _ask(action, payload, said) {
+    if (this._inert()) return;
     try {
       await this.cr.request(action, payload, { timeout: 90000 });
       if (said) this._say(said);
@@ -492,10 +512,10 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     if (device) this._tap(device, el);
   }
 
-  /** A room's number: in the Lights view it switches the room's lights, elsewhere it leads to the room. */
-  _chip(room, el) {
-    const lights = this._placed.filter((d) => d.room === room && d.kind === "light" && !this._readings.get(d.entity)?.missing);
-    if (this._draft || this._layer !== "lights" || !lights.length) return this._draft ? this._editRoom(room) : this._pickRoom(room);
+  /** A room's number: in the Lights view it switches the room's lights, elsewhere it leads to the room. A warning always leads to the room. */
+  _chip(room, el, warns = false) {
+    const lights = together(this._placed).filter((d) => d.room === room && d.kind === "light" && !this._readings.get(d.entity)?.missing);
+    if (this._draft || warns || this._layer !== "lights" || !lights.length) return this._draft ? this._editRoom(room) : this._pickRoom(room);
     if (el) window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
     this._switchRoom(lights);
   }
@@ -577,14 +597,25 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   /** Turn several off at once, each checked. */
   _allOff(devices) {
-    for (const d of devices) if (ENDS.has(domainOf(d.entity)) && this._readings.get(d.entity)?.on) this._send(d.entity, "off");
+    return this._several(devices.filter((d) => ENDS.has(domainOf(d.entity)) && this._readings.get(d.entity)?.on), "off");
   }
 
   _lightsOn(devices) {
-    for (const d of devices) {
-      const r = this._readings.get(d.entity);
-      if (d.kind === "light" && r && !r.on && !r.missing) this._send(d.entity, "on");
-    }
+    return this._several(
+      devices.filter((d) => {
+        const r = this._readings.get(d.entity);
+        return d.kind === "light" && r && !r.on && !r.missing;
+      }),
+      "on",
+    );
+  }
+
+  /** Each says on its own line how it went; which ones didn't do it is also said once for all of them. */
+  async _several(devices, to) {
+    if (this._inert()) return;
+    const went = await Promise.all(together(devices).map(async (d) => ({ d, good: await this._send(d.entity, to) })));
+    const not = went.filter((w) => !w.good).map((w) => this._readings.get(w.d.entity)?.name ?? w.d.entity);
+    if (went.length > 1 && not.length) this._say(`${went.length - not.length} of ${went.length} ${to}. Didn't respond: ${not.join(", ")}`);
   }
 
   // ---- drawing ----
@@ -613,6 +644,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         ${this._noView ? nothing : this._renderNav()}
         ${this._wall && this._idle ? this._renderClock() : nothing}
         ${this._choosing ? this._renderViews() : nothing}
+        ${this._wall && this._idle && this.config.wake !== "act" ? html`<div class="asleep" @click=${this._rouse} @wheel=${this._wake}></div>` : nothing}
         ${this._plan.standIn ? html`<div class="stand-in">Stand-in floor plan, not your home</div>` : nothing}
         <div class="seg layers" role="group" aria-label="What to show">
           ${LAYERS.map((l) => this._seg(l.name, this._layer === l.id, () => ((this._layer = l.id), (this._open = this._menu = null)), l.icon))}
@@ -721,38 +753,54 @@ export class Home3dCard extends Editing(ControlRoomCard) {
   /** The words on top of the list: what this view is about, in one line, and the button that goes with it. */
   _renderHead() {
     const read = (d) => this._readings.get(d.entity);
-    const mine = this._placed.filter((d) => inLayer(d, this._layer));
+    const here = this._placed.filter((d) => !this._level || d.level === this._level);
+    const mine = here.filter((d) => inLayer(d, this._layer));
+    const where = this._level ? this._plan.levels.find((l) => l.id === this._level).name : "";
+    const place = where ? html`<p class="calm">${where}</p>` : nothing;
     if (this._layer === "climate") {
       const thermostats = mine.filter((d) => d.kind === "climate");
-      const temps = mine.filter((d) => d.kind === "temperature" && !this._outside(d.room)).map((d) => read(d).value).filter(Number.isFinite);
-      return html`<div class="head"><div class="count">${temps.length ? html`<strong>${Math.round(Math.min(...temps))}° to ${Math.round(Math.max(...temps))}°</strong> <span>inside</span>` : html`<strong class="words">Temperature</strong>`}</div></div>
+      const rooms = this._plan.levels.filter((l) => !this._level || l.id === this._level).flatMap((l) => l.rooms).filter((r) => !this._outside(r.id));
+      const temps = rooms.map((r) => roomClimate(r, here, this._readings)?.value).filter(Number.isFinite);
+      const [low, high] = [Math.round(Math.min(...temps)), Math.round(Math.max(...temps))];
+      return html`<div class="head"><div class="count">${temps.length ? html`<strong>${low === high ? `${low}°` : `${low}° to ${high}°`}</strong> <span>inside</span>` : html`<strong class="words">No temperatures</strong>`}</div></div>${place}
         ${thermostats.length ? html`<ul class="devices">${thermostats.map((d) => this._renderDevice(d))}</ul>` : nothing}`;
     }
     if (this._layer === "security") {
-      const open = mine.filter((d) => ["lock", "door", "window", "garage"].includes(d.kind) && read(d).on);
-      const silent = mine.filter((d) => ["lock", "door", "window", "garage"].includes(d.kind) && read(d).missing).length;
-      const moving = mine.filter((d) => d.kind === "motion" && read(d).on).map((d) => this._roomName(d.room));
-      return html`<div class="head"><div class="count">${open.length ? html`<strong>${open.length}</strong> open or unlocked` : html`<strong class="words">${silent ? "Closed, as far as known" : "Closed and locked"}</strong>`}</div></div>
+      // One that has no place in the picture is still a way in.
+      const entries = [...mine, ...(this._level ? [] : this._unplaced)].filter((d) => ["lock", "door", "window", "garage"].includes(d.kind));
+      const open = entries.filter((d) => read(d).on).length;
+      const silent = entries.filter((d) => read(d).missing).length;
+      const sensors = mine.filter((d) => d.kind === "motion");
+      const moving = sensors.filter((d) => read(d).on).map((d) => this._roomName(d.room));
+      const words = !entries.length ? "No doors or locks" : silent === entries.length ? "Not known" : silent ? "Closed, as far as known" : "Closed and locked";
+      return html`<div class="head"><div class="count">${open ? html`<strong>${open}</strong> open or unlocked` : html`<strong class="words">${words}</strong>`}</div></div>${place}
         ${silent ? html`<p class="calm">${silent} ${silent === 1 ? "door or lock isn't" : "doors or locks aren't"} reporting.</p>` : nothing}
-        <p class="calm">${moving.length ? `Motion in: ${[...new Set(moving)].join(", ")}` : "No motion right now"}</p>`;
+        ${sensors.length ? html`<p class="calm">${moving.length ? `Motion in: ${[...new Set(moving)].join(", ")}` : sensors.every((d) => read(d).missing) ? "No motion sensor is reporting" : "No motion right now"}</p>` : nothing}`;
     }
     if (this._layer === "power") {
-      const total = this.config.power_total ? wattsOf(this.hass.states[this.config.power_total]) : null;
-      const known = roomWatts(this._placed, this._readings) ?? 0;
-      const rest = total === null ? 0 : total - known;
-      return html`<div class="head"><div class="count"><strong>${wattText(total ?? known)}</strong> <span>${total === null ? "measured" : "in the whole home"}</span></div></div>
-        ${rest > 20 ? html`<p class="calm">${wattText(rest)} of it isn't measured by room.</p>` : nothing}`;
+      const total = !this._level && this.config.power_total ? wattsOf(this.hass.states[this.config.power_total]) : null;
+      const known = roomWatts(here, this._readings);
+      const silent = mine.filter((d) => !Number.isFinite(read(d).watts)).length;
+      const rest = total === null ? 0 : total - (known ?? 0);
+      return html`<div class="head"><div class="count">${total === null && known === null ? html`<strong class="words">No power readings</strong>` : html`<strong>${wattText(total ?? known)}</strong> <span>${total === null ? "measured" : "in the whole home"}</span>`}</div></div>${place}
+        ${rest > 20 ? html`<p class="calm">${wattText(rest)} of it isn't measured by room.</p>` : nothing}
+        ${silent && known !== null ? html`<p class="calm">${silent} ${silent === 1 ? "meter isn't" : "meters aren't"} reporting${total === null ? ", so it's at least this" : ""}.</p>` : nothing}`;
     }
     if (this._layer === "more") {
       const on = mine.filter((d) => read(d).on).length;
-      return html`<div class="head"><div class="count"><strong>${on}</strong> running or on <span>of ${mine.length}</span></div></div>`;
+      return html`<div class="head"><div class="count"><strong>${on}</strong> running or on <span>of ${mine.length}</span></div></div>${place}`;
     }
-    const lights = this._placed.filter((d) => d.kind === "light");
-    const on = lights.filter((d) => read(d).on).length;
+    const lights = here.filter((d) => d.kind === "light");
+    if (!lights.length) return html`<div class="head"><div class="count"><strong class="words">No lights ${where ? "here" : "yet"}</strong></div></div>${place}`;
+    const lit = lights.filter((d) => read(d).on);
+    const can = together(lit).filter((d) => ENDS.has(domainOf(d.entity)));
+    const [on, n] = [lit.length, can.length];
+    const scope = where ? `: ${where}` : " in the whole home";
     return html`<div class="head">
         <div class="count"><strong>${on}</strong> ${on === 1 ? "light" : "lights"} on <span>of ${lights.length}</span></div>
-        ${on ? this._pressButton("Hold: all off", { hold: () => this._allOff(lights), confirm: true, tap: this._hint(`turn off ${on === 1 ? "the light" : `all ${on} lights`}`) }) : nothing}
-      </div>`;
+        ${n ? this._pressButton(where ? `Hold: ${n} off` : "Hold: all off", { hold: () => this._allOff(can), confirm: true, tap: this._hint(`turn off ${n === 1 ? "the light" : `the ${n} lights`}${scope}`) }, "act", `Hold to turn off ${n} ${n === 1 ? "light" : "lights"}${scope}`) : nothing}
+      </div>${place}
+      ${on > n ? html`<p class="calm">${on - n} of them ${on - n === 1 ? "is" : "are"} left out of "off": ${on - n === 1 ? "a switch that only sounds like a light, or one" : "switches that only sound like lights, or ones"} you excluded.</p>` : nothing}`;
   }
 
   _outside = (id) => {
@@ -783,8 +831,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         name: r.name,
         draw: () => {
           const room = this._roomName(d.room);
+          const text = [r.text, room || (this._unplaced.includes(d) ? "not in the picture" : "")].filter(Boolean).join(", ");
           return html`<li data-level=${r.level}>
-            <button type="button" .press=${{ tap: (el) => this._show(d.entity, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon(r.icon)}<span>${r.name}<small>${room ? `${r.text}, ${room}` : r.text}</small></span></button>
+            <button type="button" .press=${{ tap: (el) => this._show(d.entity, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon(r.icon)}<span>${r.name}<small>${text}</small></span></button>
           </li>`;
         },
       })),
@@ -795,9 +844,11 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const missing = this._placed.filter((d) => this._readings.get(d.entity).missing).length;
     const flat = this._batteries.filter((b) => b.low).length;
     const levels = this._plan.levels.filter((l) => !this._level || l.id === this._level);
+    const nobody = this._alarmList === "offline" || (this._alarmList === "missing" && Boolean(this._raw.alarms)); // a list that is asked for but isn't there
+    const calm = !this._placed.length && !this._unplaced.length ? "No devices yet." : this._quieted.length ? "Nothing but what's quieted." : missing ? "Nothing that reports needs attention." : "Nothing needs attention.";
     return html`
       ${this._renderHead()}
-      ${this._alarmList === "offline" ? html`<p class="calm">${icon("alert")} Your alarm list isn't reporting, so problems may not show here.</p>` : nothing}
+      ${nobody ? html`<p class="calm">${icon("alert")} Your alarm list isn't reporting, so problems may not show here.</p>` : nothing}
       ${rows.length
         ? html`<ul class="attention">
             ${urgent.map((x) => x.draw())}
@@ -806,9 +857,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
               : nothing}
             ${notes.length <= 2 || this._notes ? notes.map((x) => x.draw()) : nothing}
           </ul>`
-        : this._alarmList === "offline"
+        : nobody || !home
           ? nothing
-          : !home ? nothing : html`<p class="calm">${icon("ok")} ${this._quieted.length ? "Nothing but what's quieted." : "Nothing needs attention."}</p>`}
+          : html`<p class="calm">${icon("ok")} ${calm}</p>`}
       ${todo.length ? html`<h3>To do</h3><ul class="attention">${todo.map((c) => this._renderChore(c, true))}</ul>` : nothing}
       ${levels.map((l) => {
         const rooms = l.rooms.filter((r) => this._placed.some((d) => d.room === r.id && (inLayer(d, this._layer) || (this._layer === "lights" && d.kind === "temperature"))));
@@ -879,10 +930,11 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     const read = (d) => this._readings.get(d.entity);
     const lights = here.filter((d) => d.kind === "light");
     const on = lights.filter((d) => read(d).on).length;
+    const able = together(lights);
     let words = "";
     if (this._layer === "climate") {
-      const temps = here.filter((d) => inLayer(d, "climate")).map(read).filter((r) => Number.isFinite(r.value));
-      words = temps.length ? `${Math.round(temps.at(-1).value * 10) / 10}°` : "No reading";
+      const temp = roomClimate(room, here, this._readings);
+      words = temp ? `${Math.round(temp.value * 10) / 10}°` : "No reading";
     } else if (this._layer === "power") {
       const w = roomWatts(here, this._readings);
       words = w === null ? "No reading" : wattText(w);
@@ -890,17 +942,18 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       const all = here.filter((d) => inLayer(d, "security"));
       const open = all.filter((d) => d.kind !== "motion" && read(d).on).map((d) => read(d).text);
       const motion = all.filter((d) => d.kind === "motion").map(read);
-      words = open.length ? open.join(", ") : motion.some((r) => r.on) ? "Motion" : all.every((d) => read(d).missing) ? "Not reporting" : motion.length === all.length ? "Quiet" : "Secure";
+      const silent = all.filter((d) => read(d).missing).length;
+      words = open.length ? open.join(", ") : motion.some((r) => r.on) ? "Motion" : silent === all.length ? "Not reporting" : silent ? `${silent} not reporting` : motion.length === all.length ? "Quiet" : "Secure";
     } else if (this._layer === "more") {
       const busy = here.filter((d) => inLayer(d, "more") && read(d).on);
       words = busy.length > 1 ? `${busy.length} on` : busy.length ? read(busy[0]).name : "Nothing on";
     } else {
-      const temp = here.map(read).find((r) => Number.isFinite(r.value));
+      const temp = roomClimate(room, here, this._readings);
       words = [temp ? `${Math.round(temp.value)}°` : "", lights.length ? (on ? `${on} of ${lights.length} on` : "Off") : ""].filter(Boolean).join(", ");
     }
     return html`<li>
       <button type="button" class="room" .press=${{ tap: () => this._pickRoom(room.id) }}><span>${room.name}</span><small>${words}</small></button>
-      ${this._layer !== "lights" ? nothing : lights.length ? this._toggle(`${room.name} lights`, on > 0, () => (on ? this._allOff(lights) : this._lightsOn(lights))) : html`<span class="gap"></span>`}
+      ${this._layer !== "lights" ? nothing : able.length ? this._toggle(`${room.name} lights`, able.some((d) => read(d).on), () => this._switchRoom(able)) : html`<span class="gap"></span>`}
     </li>`;
   }
 
@@ -913,10 +966,10 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     const read = (d) => this._readings.get(d.entity);
     const level = this._levelOf(this._room);
     const alarms = [...this._alarms, ...this._quieted].filter((a) => a.room === this._room);
-    const lights = here.filter((d) => d.kind === "light" && !read(d).missing);
+    const lights = together(here).filter((d) => d.kind === "light" && !read(d).missing);
     const lit = lights.filter((d) => read(d).on).length;
     // "Everything" is what the control room's own room card turns off: lights, fans and players. Never a plug: it could be a freezer's.
-    const all = here.filter((d) => ["light", "fan", "media"].includes(d.kind) && read(d).on);
+    const all = together(here).filter((d) => ["light", "fan", "media"].includes(d.kind) && read(d).on);
     // What this view is about comes first.
     const layers = [...LAYERS].sort((a, b) => (b.id === this._layer) - (a.id === this._layer)).filter((l) => l.id !== "power" || this._layer === "power");
     const shown = new Set();
@@ -1165,6 +1218,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .wall.idle .list, .wall.idle .stand-in, .wall.idle .top, .wall.idle .nav, .wall.idle .layers { display: none; }
     .wall.idle .sky { bottom: auto; top: 28px; left: auto; right: 28px; font-size: 24px; background: none; }
     .wall.idle .sky .icon { width: 34px; height: 34px; }
+    .asleep { position: absolute; inset: 0; z-index: 10; }
     .clock { position: absolute; top: 22px; left: 30px; display: grid; color: var(--h3-soft); font-size: 18px; pointer-events: none; }
     .clock strong { font-size: clamp(52px, 9cqh, 96px); line-height: 1.05; font-weight: 500; color: var(--h3-ink); font-variant-numeric: tabular-nums; }
     .wall.idle .picture:has(.clock[data-night]) { filter: brightness(0.55); }
@@ -1174,7 +1228,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       .sky span { display: none; }
     }
     .sky { position: absolute; left: 12px; bottom: 72px; display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
-    @container home (max-width: 760px) { .nav { right: 8px; } .how { bottom: auto; top: 62px; font-size: 13px; } }
+    @container home (max-width: 760px) { .nav { right: 8px; } .how { bottom: auto; top: 62px; font-size: 13px; } .stand-in ~ .how, .how:has(~ .stand-in) { top: 96px; } }
     @container home (min-width: 1100px) { .sky, .nav { bottom: 14px; } }
 
     .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }

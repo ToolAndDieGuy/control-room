@@ -55,6 +55,7 @@ power_total: sensor.home_power
 low_battery: 20
 effects: true      # false: nothing moves by itself
 wall: false        # true: start as a wall screen
+wake: false        # act: the first touch of a resting wall screen already works what it lands on; else it only wakes the screen
 height: 640px      # only in a sections view; a panel view fills the screen
 ```
 
@@ -78,6 +79,10 @@ height: 640px      # only in a sections view; a panel view fills the screen
   fan that turns while it runs.
 - `loads: true` on a washer or dryer read from its power shows a basket when a load is done, at `basket: [x, y]`. It reads the last 20
   hours of history to tell.
+- A room's temperature is its thermostat's, else that of the first thermometer placed in it. `temperature: sensor.x` on the room in
+  the plan picks another one placed there. A thermometer that belongs to a machine never stands for the room.
+- `bulk: false` keeps a device out of everything that switches several at once ("all off", a room's number). So is a switch that was
+  placed by itself and only sounds like a light by its name: list it under `devices` to include it.
 - Kind `power` is a circuit. Give any device `watts` to show it in the Power view; `part_of: <circuit>` keeps it from counting twice.
 - Light groups are left out when they list their members, since the members are shown.
 

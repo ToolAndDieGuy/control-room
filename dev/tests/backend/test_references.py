@@ -224,3 +224,28 @@ def test_renames_reported_by_home_assistant_are_followed() -> None:
         ex, world, baseline=None, memory={}, renames={"sensor.a": "sensor.b", "sensor.b": "sensor.c"}, settings={}, templates=None
     )
     assert report["renamed"] == [{"from": "sensor.a", "to": "sensor.c", "paths": ["views.0.cards.0.entity"], "uses": 1}]
+
+
+def test_the_3d_home_names_entities_in_many_places() -> None:
+    card = {
+        "type": "custom:home-3d-card",
+        "plan": {"levels": [{"id": "l", "fixtures_entity": "light.stairs", "rooms": [{"id": "k", "name": "Kitchen"}]}]},
+        "devices": [
+            {"entity": "binary_sensor.freezer", "temperature": "sensor.freezer_t", "watts": "sensor.freezer_w", "plug": "switch.freezer", "part_of": "sensor.circuit"}
+        ],
+        "alarm_rooms": {"sensor.freezer_alarm": "k", "Freezers": "k", "sensor.updates": False},
+        "hide": ["light.unwanted"],
+        "power_total": "sensor.house_w",
+    }
+    ex = references.extract({"views": [{"cards": [card]}]}, domains=DOMAINS)
+    assert sorted(ex.refs) == [
+        "binary_sensor.freezer",
+        "light.stairs",
+        "sensor.circuit",
+        "sensor.freezer_alarm",
+        "sensor.freezer_t",
+        "sensor.freezer_w",
+        "sensor.house_w",
+        "sensor.updates",
+        "switch.freezer",
+    ]

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.3 (2026-12-30)
+
+Fixes from an outside review of 0.4.2.
+
+- **A warning in the 3D home never switches anything.** A room that shows "!" leads to what is wrong, also in the Lights view. While
+  you edit the picture nothing in the house can be switched. The first touch of a resting wall screen only wakes it, or opens the
+  alarm you touched (`wake: act` for the old way). "Everything off" in a room's menu has to be held, as in the list.
+- **"Off" means what you see.** With a floor chosen, the count and the button are about that floor. A switch that was placed by
+  itself and only sounds like a light by its name is left out of everything that switches several at once; `bulk: false` leaves out
+  any other device. When some don't respond, it says which.
+- **No reassuring words about what isn't known.** A lock without a place in the picture counts, and "Closed and locked", "Nothing
+  needs attention" and "0 W" no longer stand where nothing is there or nothing reports. The Entry points card no longer says
+  "Locked up" while a door is silent.
+- **Quieting one alarm never hides another** that differs only by a number, such as two garage doors. What is quiet now stays quiet.
+- **A room has one temperature** everywhere in the 3D home, and a freezer's thermometer is no longer taken for the room's. A silent
+  circuit meter no longer hides the devices under it.
+- **Maintenance knows the 3D home:** it finds every entity on the card, renames them everywhere, and takes one out without losing
+  the lamp or the device it belonged to.
+- Restart Home Assistant after updating.
+
 ## 0.4.2 (2026-12-29)
 
 - **The 3D home has fixed views:** isometric from each corner, angled from the front or the rear, and top down (the button with the

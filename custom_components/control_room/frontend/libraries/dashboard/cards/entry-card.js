@@ -67,10 +67,16 @@ export class EntryCard extends PackCard {
     const answers = await Promise.all(able.map(async (item) => ({ item, answer: await this.send(item.entity, this._kind(item) === "lock" ? "lock" : "close") })));
     this._locking = false;
     const failed = answers.filter(({ answer }) => answer.result !== "done").map(({ item }) => item);
-    const left = [...failed, ...open.filter((item) => !able.includes(item))];
+    // Judged over every way in, as it is now: one may have been opened meanwhile, and one that is silent isn't known to be closed.
+    const items = this._items;
+    const silent = items.filter((item) => isOffline(this.state(item.entity)) && !failed.includes(item));
+    const left = items.filter((item) => failed.includes(item) || (!silent.includes(item) && !able.includes(item) && isOn(this.state(item.entity))));
     const names = left.map((item) => nameOf(this.hass, item.entity, item.name));
+    const unknown = silent.length ? `${said(silent.map((item) => nameOf(this.hass, item.entity, item.name)))} ${silent.length === 1 ? "isn't" : "aren't"} reporting` : "";
     this._verdict = left.length
-      ? { level: "warning", text: `Not secured: ${said(names)}` }
+      ? { level: "warning", text: `Not secured: ${said(names)}${unknown ? `. ${unknown}` : ""}` }
+      : unknown
+        ? { level: "warning", text: `The rest is locked up. ${unknown}` }
       : { level: "normal", text: `Locked up at ${new Intl.DateTimeFormat(this.hass.locale?.language, { hour: "numeric", minute: "2-digit" }).format(Date.now())}` };
   }
 
@@ -122,7 +128,8 @@ export class EntryCard extends PackCard {
     const silent = items.filter((item) => isOffline(this.state(item.entity)));
     const byHand = open.filter((item) => this._kind(item) === "sensor");
     const can = open.filter((item) => this._kind(item) !== "sensor");
-    const side = open.length ? this.counts([{ level: "advisory", text: `${open.length} open` }]) : silent.length ? this.counts([{ level: "warning", text: `${silent.length} not reporting` }]) : "All secure";
+    const counts = [...(open.length ? [{ level: "advisory", text: `${open.length} open` }] : []), ...(silent.length ? [{ level: "warning", text: `${silent.length} not reporting` }] : [])];
+    const side = counts.length ? this.counts(counts) : items.length ? "All secure" : "";
     return html`<ha-card>
       ${this.head({ side })}
       <div class="rows">${items.map((item) => this._line(item))}</div>
