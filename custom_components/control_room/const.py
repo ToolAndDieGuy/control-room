@@ -28,6 +28,8 @@ SDK_URL: Final = "/control_room/sdk.js"
 KEEP_PREVIOUS_FRONTENDS: Final = 2
 # Files of the card libraries kept in /config/control_room/libraries/: /control_room/lib/<id>/<digest>/<path>
 LIB_URL: Final = "/control_room/lib"
+# The person's own files for their cards, only for who is logged in: /api/control_room/private/<path>
+PRIVATE_URL: Final = "/api/control_room/private"
 
 PANEL_FILE: Final = "panel/control-room-panel.js"
 RUNTIME_FILE: Final = "core/runtime.js"
@@ -36,10 +38,11 @@ SDK_FILE: Final = "sdk/index.js"
 CONF_DASHBOARD: Final = "dashboard"
 DEFAULT_DASHBOARD: Final = "control-room"
 
-# /config/control_room/: the person's own files (card libraries, dashboard backups). In Home Assistant's backups.
+# /config/control_room/: the person's own files (card libraries, dashboard backups, private files). In Home Assistant's backups.
 USER_DIR: Final = "control_room"
 LIBRARIES_DIR: Final = "libraries"
 BACKUPS_DIR: Final = "backups"
+PRIVATE_DIR: Final = "private"
 
 STORE_SETTINGS: Final = f"{DOMAIN}.settings"
 STORE_MAINTENANCE: Final = f"{DOMAIN}.maintenance"

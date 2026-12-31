@@ -243,6 +243,7 @@ export class HomeView {
     this.resizer.disconnect();
     this.eye.disconnect();
     this.controls.dispose();
+    this.painter?.close();
     this.clear();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -262,6 +263,7 @@ export class HomeView {
 
   setPlan(plan) {
     this.plan = plan;
+    this.painter?.replanned();
     this.clear();
     this.rooms = new Map(); // room id -> {room, level, floor, materials}
     this.levels = plan.levels.map((level) => {
@@ -998,6 +1000,17 @@ export class HomeView {
     this.draw();
   }
 
+  /** Into one room from nearby and above, for the realistic look: its walls stand at full height there. */
+  lookInto(id) {
+    const hit = this.rooms.get(id);
+    if (!hit || !this.width) return;
+    const { x0, x1, y0, y1 } = bounds(hit.room.at), w = x1 - x0, d = y1 - y0, narrow = this.width < 700, home = hit.level.spot;
+    this.touch(true);
+    this.controls.minDistance = 7;
+    const target = new THREE.Vector3(home.x + (x0 + x1) / 2, home.y + 2, home.z + (y0 + y1) / 2 - 0.6);
+    this.controls.glide({ target, distance: narrow ? w * 2.6 + d * 1.1 + 15 : Math.hypot(w, d) * 1.6 + 13, turn: -0.3, tilt: 0.7, lens: 26 });
+  }
+
   /** Everything in the picture, seen from above: how far it can be moved. */
   ground() {
     const box = new THREE.Box3();
@@ -1087,7 +1100,8 @@ export class HomeView {
     }
     if (busy && !this.away && !this.gone) this.next();
     if (looked) this.placePins(); // before drawing: it also sizes the models
-    this.renderer.render(this.scene, this.camera);
+    if (this.painter) this.painter.paint(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   /** Whether a room across the yard is left out of the picture, as it is when all levels are shown. */

@@ -84,6 +84,12 @@ Lit is re-exported from the SDK, so libraries need no build step and no copy of 
 Everything else is listed in [ACTIONS.md](ACTIONS.md). A request outside the manifest is refused, and the Center
 shows each library's permissions.
 
+### Files of the home
+
+A library's files are served without a login. What shows the home itself (a floor plan, pictures of rooms) goes in
+`/config/control_room/private/<folder>/`, which needs one: `const answer = await this.hass.fetchWithAuth("/api/control_room/private/<folder>/<file>")`.
+Only `.json`, `.webp`, `.png` and `.jpg` files are handed out.
+
 ## An editor in the Center
 
 A card with `"center": {"label": "3D home"}` gets a page of its own in the Center, under that label. The page finds the

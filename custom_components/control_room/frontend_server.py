@@ -18,6 +18,9 @@
 
 These addresses need no login, like /local/: they serve code, never data. What the code may do is still decided by
 the logged-in person's own Home Assistant rights.
+
+- `/api/control_room/private/<path>`: pictures and data in /config/control_room/private/, for cards that show something
+  of the home itself. This one does need a login (any user's), and hands out no code or pages.
 """
 
 from __future__ import annotations
@@ -42,16 +45,20 @@ from .const import (
     LIB_URL,
     LOADER_URL,
     PANEL_URL,
+    PRIVATE_DIR,
+    PRIVATE_URL,
     RUNTIME_FILE,
     SDK_FILE,
     SDK_URL,
     STATIC_V_URL,
+    USER_DIR,
 )
 from .data import DATA_KEY, SERVED_KEY, VIEWS_KEY, ControlRoomData
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 IMMUTABLE = "public, max-age=31536000, immutable"
 NO_STORE = "no-store"
+PRIVATE_TYPES = {".json": "application/json", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 DIGEST = re.compile(r"^[0-9a-f]{10}$")
 ZIPPED = {".js", ".json", ".css"}  # a phone gets these gzipped (aiohttp serves the .gz beside a file by itself)
 IMPORTED = re.compile(r"""^\s*(?:import|export)\b[^;'"]*['"](\.{1,2}/[^'"]+)['"]""", re.M)
@@ -153,6 +160,7 @@ class FrontendServer:
             self.hass.http.register_view(LoaderView())
             self.hass.http.register_view(SdkView())
             self.hass.http.register_view(LibraryFileView())
+            self.hass.http.register_view(PrivateFileView())
             self.hass.data[VIEWS_KEY] = True
 
 
@@ -232,3 +240,39 @@ class LibraryFileView(HomeAssistantView):
         library, file = found
         cache = IMMUTABLE if digest == library.digest else "no-cache"
         return web.FileResponse(file, headers={"Cache-Control": cache})
+
+
+def private_file(root: Path, path: str) -> Path | None:
+    """The file at this path in the private folder: inside it, not hidden, of a type that may be handed out."""
+    parts = path.split("/")
+    if any(not part or part.startswith(".") or "\\" in part or "\0" in part for part in parts):
+        return None
+    root = root.resolve()
+    file = root.joinpath(*parts).resolve()
+    if file.suffix.lower() not in PRIVATE_TYPES or not file.is_relative_to(root) or not file.is_file():
+        return None
+    return file
+
+
+class PrivateFileView(HomeAssistantView):
+    """GET /api/control_room/private/<path>: a file of the home, for who is logged in."""
+
+    url = PRIVATE_URL + "/{path:.+}"
+    name = "api:control_room:private"
+    requires_auth = True
+
+    async def get(self, request: web.Request, path: str) -> web.StreamResponse:
+        hass = request.app[KEY_HASS]
+        if hass.data.get(DATA_KEY) is None:
+            raise web.HTTPNotFound
+        root = Path(hass.config.path(USER_DIR, PRIVATE_DIR))
+        file = await hass.async_add_executor_job(private_file, root, path)
+        if file is None:
+            raise web.HTTPNotFound
+        # kept by the browser of this person only, and asked for again each time (a short "not changed" if it is the same)
+        headers = {
+            "Cache-Control": "private, no-cache",
+            "Content-Type": PRIVATE_TYPES[file.suffix.lower()],
+            "X-Content-Type-Options": "nosniff",
+        }
+        return web.FileResponse(file, headers=headers)

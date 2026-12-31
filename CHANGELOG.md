@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.6 (2026-12-31)
+
+- **A realistic look for the 3D home** (card 0.9.0). With your own pictures of the rooms, a button shows a room, a floor or the whole
+  house in a realistic look, by day and by night. Lamps still switch, dim and change colour. Phones get smaller pictures, each screen
+  remembers its choice, and editing always shows the ordinary look. Set `realistic: <folder>` on the card; see its README for what the
+  folder holds.
+- **A private folder.** Files in `/config/control_room/private/` are only handed out to someone who is logged in to Home Assistant
+  (`/api/control_room/private/...`): pictures and JSON, nothing else, and nothing outside the folder. Card libraries can read them
+  with `hass.fetchWithAuth`.
+- **This update needs a restart of Home Assistant.**
+
 ## 0.4.5 (2026-12-31)
 
 The 3D home (card 0.8.0):

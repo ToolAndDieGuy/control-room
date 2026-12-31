@@ -83,7 +83,8 @@ and every action is listed in [docs/ACTIONS.md](docs/ACTIONS.md).
 
 - **Its own files:** `.storage/control_room.settings`, `.storage/control_room.maintenance`, `.storage/control_room.home`
   (quieted alarms, the log and timed actions), dashboard backups in
-  `/config/control_room/backups/`, and your libraries in `/config/control_room/libraries/`. All of them are in Home
+  `/config/control_room/backups/`, your libraries in `/config/control_room/libraries/`, and your
+  own files for the cards in `/config/control_room/private/`, only for who is logged in. All of them are in Home
   Assistant's backups.
 - **The managed dashboard:** only when you apply something in the Center, and always after a backup.
 - **Network:** none. Nothing leaves Home Assistant.

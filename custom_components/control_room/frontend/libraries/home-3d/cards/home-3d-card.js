@@ -13,6 +13,7 @@
 //   bins: {day: thursday, room: driveway, at: [70, 45]}     the bins, from noon the day before pickup
 //   low_battery: 20        percent
 //   wall: true             start as a wall screen (or add ?wall to the address, or press the button on the picture)
+//   realistic: home-3d     your own pictures for the realistic look, in /config/control_room/private/home-3d (README.md)
 //   effects: false         nothing moves by itself
 //   height: 640px          for a dashboard section; a panel view fills the screen by itself
 //
@@ -24,6 +25,7 @@ import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeD
 import { applyQuiet, placeAlarms, quietKey, readAlarms } from "../view/alarms.js";
 import { jobState, jobText, lastLoad, pickup, readBins, readUpkeep } from "../view/chores.js";
 import { sunOver } from "../view/sun.js";
+import { RealRooms } from "../view/realistic.js";
 import { attachPress } from "../view/press.js";
 import { ICONS } from "../view/icons.js";
 import { abilities, commandOf, tapOf } from "../view/abilities.js";
@@ -35,6 +37,8 @@ const SEEN = "home-3d-card:done"; // laundry and bins dealt with, on this screen
 const MOVED = "home-3d-card:moved"; // has moved the picture before, on this screen
 const ANGLE = "home-3d-card:angle"; // where it is looked at from, on this screen
 const WALL = "home-3d-card:wall";
+const REAL = "home-3d-card:realistic"; // the realistic look is on, on this screen
+const PRIVATE = "/api/control_room/private"; // files of this home, only for who is logged in
 const IDLE_MS = 60000;
 const HOUR = 3600000;
 const NOTICE_MS = 20000;
@@ -65,6 +69,8 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     _seen: { state: true },
     _wall: { state: true },
     _idle: { state: true },
+    _real: { state: true },
+    _telling: { state: true },
   };
 
   createRenderRoot() {
@@ -102,6 +108,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._newHere = !readKept(MOVED);
     this._wall = false;
     this._idle = false;
+    this._real = Boolean(readKept(REAL));
+    this._telling = null; // what the realistic look has to say
+    this._inside = this._before = null; // the room looked into, and the angle from before
     this._readings = new Map();
     this._placed = [];
     this._unplaced = [];
@@ -124,6 +133,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const hasRoom = (id) => plan.levels.some((l) => l.rooms.some((r) => r.id === id));
     this._upkeep = readUpkeep(config.upkeep, hasRoom);
     this._bins = readBins(config.bins, hasRoom);
+    if (config.realistic && !/^[a-z0-9_-]+$/i.test(config.realistic)) throw new Error("realistic: the name of a folder in /config/control_room/private, such as home-3d");
     this._wall = !this.keeper && Boolean(config.wall || readKept(WALL) || new URLSearchParams(location.search).has("wall"));
     this._idle = this._wall;
     for (const room of Object.values(config.alarm_rooms ?? {}))
@@ -324,6 +334,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const view = this._view;
     if (!view) return;
     if (this._newPlan) view.setPlan(this._plan);
+    this._paintReal(view);
     if (this._newPlan || this._newDevices || this._shownDraft !== Boolean(this._draft)) view.setDevices(this._draft ? [...this._things(), ...this._placed.filter((d) => d.joined)] : this._placed, Boolean(this._draft));
     this._shownDraft = Boolean(this._draft);
     this._newPlan = this._newDevices = false;
@@ -345,12 +356,79 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       sun: sunOver(this._plan, this.hass.states["sun.sun"], weather?.cloud ?? 0),
       props: this._chores.filter((c) => c.prop).map((c) => ({ kind: c.prop, room: c.room, at: c.at })),
       still: this.config.effects === false,
-      symbols: this.config.symbols === true,
+      symbols: this.config.symbols === true || Boolean(view.painter?.on), // those rooms have no lamps of their own to press
       colors: { cap: color("--h3-cut", "#777"), leaf: color("--h3-leaf", "#888"), accent: color("--h3-accent", "#03a9f4"), advisory: color("--cr-advisory", "#2196f3"), warning: color("--cr-warning", "#f2b01e"), alarm: color("--cr-alarm", "#e5443b") },
     });
     if (view.angle !== this._angle) view.setAngle(this._angle);
+    this._lookInside(view);
     if (this._menu) this._placeMenu();
   }
+
+  // ---- the realistic look ----
+
+  /** Your own pictures, drawn in the place of the ordinary ones while that look is on. */
+  _paintReal(view) {
+    const wanted = this._real && Boolean(this.config.realistic) && !this._draft;
+    if (view.painter) {
+      if (view.painter.on !== wanted) view.painter.on = wanted;
+      if (this._newDevices || this._newPlan) view.painter.follow(this._placed);
+    } else if (wanted && this._fetching !== view) this._fetchReal(view);
+  }
+
+  async _fetchReal(view) {
+    this._fetching = view;
+    this._telling = { text: "Loading the realistic look…", busy: true };
+    const open = async (path) => {
+      const answer = await this.hass.fetchWithAuth(`${PRIVATE}/${this.config.realistic}/${path}`);
+      if (!answer.ok) throw new Error(answer.status === 404 ? `${path} isn't in /config/control_room/private/${this.config.realistic}` : `Home Assistant answered ${answer.status} for ${path}`);
+      return answer.blob();
+    };
+    const tell = (text) => (this._telling = text ? { text } : null);
+    try {
+      const rooms = await RealRooms.make(view, open, {
+        loading: (id, n, of) => (this._telling = id ? { text: of ? `Loading the realistic look, ${n} of ${of}…` : "Loading the realistic look…", busy: true } : this._telling?.busy ? null : this._telling),
+        failed: (id, error) => (console.warn("[home-3d]", error), tell(`Not everything loaded: ${error.message}`)),
+        stopped: (text) => (this._setReal(false), tell(text)),
+      });
+      if (view.gone) return rooms.close();
+      view.painter = rooms;
+      rooms.follow(this._placed);
+      this._telling = null;
+      this.requestUpdate("_layer");
+    } catch (error) {
+      if (view.gone) return;
+      console.warn("[home-3d]", error);
+      this._setReal(false);
+      tell(`The realistic look didn't load: ${error.message}`);
+    } finally {
+      if (this._fetching === view) this._fetching = null;
+    }
+  }
+
+  _setReal(on) {
+    this._real = on;
+    this._choosing = false;
+    this._telling = null;
+    keep(REAL, on || null);
+  }
+
+  /** A realistic room is looked into from its own angle; leaving it brings the angle from before back. */
+  _lookInside(view) {
+    const inside = view.painter?.on && this._room && view.painter.pictureOf(this._room) ? this._room : null;
+    if (inside === this._inside) return;
+    this._inside = inside;
+    if (inside) {
+      this._before ??= this._angle;
+      this._angle = "free";
+      view.setAngle("free");
+      view.lookInto(inside);
+    } else {
+      if (this._angle === "free") this._angle = this._before;
+      this._before = null;
+    }
+  }
+
+  _fit = () => (this._inside ? this._view?.lookInto(this._inside) : this._view?.fit(true));
 
   // ---- wall screen ----
 
@@ -399,7 +477,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._stop?.();
     this._stop = null;
     this._view?.destroy();
-    this._view = null;
+    this._view = this._inside = null;
   }
 
   connectedCallback() {
@@ -691,7 +769,8 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           </div>
           <div class="tools">
             <button type="button" class="tool views-open" title="Choose a view" aria-label="Choose a view" aria-expanded=${this._choosing} .press=${{ tap: () => (this._choosing = !this._choosing) }}>${icon("view")}<span>${viewName(this._angle)}</span></button>
-            ${this._touched ? html`<button type="button" class="tool" title="Fit to screen" aria-label="Fit to screen" .press=${{ tap: () => this._view?.fit(true) }}>${icon("fit")}</button>` : nothing}
+            ${this._touched ? html`<button type="button" class="tool" title="Fit to screen" aria-label="Fit to screen" .press=${{ tap: this._fit }}>${icon("fit")}</button>` : nothing}
+            ${this.config.realistic && !this._draft && !this._noView ? html`<button type="button" class="tool roomy" title="Realistic look" aria-label="Realistic look" aria-pressed=${this._real} .press=${{ tap: () => this._setReal(!this._real) }}>${icon("photo")}</button>` : nothing}
             ${this.isAdmin && !this._wall && !this._draft ? html`<button type="button" class="tool roomy" title="Edit the picture" aria-label="Edit the picture" .press=${{ tap: () => this._startEdit() }}>${icon("edit")}</button>` : nothing}
             ${this.keeper ? nothing : html`<button type="button" class="tool ${this._wall ? "" : "roomy"}" title=${this._wall ? "Leave the wall screen" : "Wall screen"} aria-label=${this._wall ? "Leave the wall screen" : "Wall screen"} .press=${{ tap: () => this._setWall(!this._wall) }}>${icon(this._wall ? "unwall" : "wall")}</button>`}
           </div>
@@ -700,6 +779,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         ${this._noView ? nothing : this._renderNav()}
         ${this._wall && this._idle ? this._renderClock() : nothing}
         ${this._choosing ? this._renderViews() : nothing}
+        ${this._telling && !(this._wall && this._idle) ? html`<button type="button" class="telling" role="status" .press=${{ tap: () => (this._telling = null) }}>${this._telling.text}</button>` : nothing}
         ${this._wall && this._idle && this.config.wake !== "act" ? html`<div class="asleep" @click=${this._rouse} @wheel=${this._wake}></div>` : nothing}
         ${this._plan.standIn ? html`<div class="stand-in">Stand-in floor plan, not your home</div>` : nothing}
         <div class="seg layers" role="group" aria-label="What to show">
@@ -721,6 +801,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
         <p>Corners are isometric. In these views the angle is locked: drag to move, pinch or scroll to zoom.</p>
         ${go("free")}
         <p>Free drag also turns and tilts.</p>
+        ${this.config.realistic && !this._draft ? html`<button type="button" class="view cramped" aria-pressed=${this._real} .press=${{ tap: () => this._setReal(!this._real) }}>${icon("photo")}<span>Realistic look</span></button>` : nothing}
       </div>`;
   }
 
@@ -1202,11 +1283,15 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     [data-at="frontLeft"] { grid-area: fl; } [data-at="frontLeft"] .icon { transform: rotate(-45deg); }
     [data-at="front"] { grid-area: f; } [data-at="front"] .icon { transform: rotate(-90deg); }
     [data-at="frontRight"] { grid-area: fr; } [data-at="frontRight"] .icon { transform: rotate(-135deg); }
+    .tools .tool[aria-pressed="true"] { background: color-mix(in srgb, var(--h3-accent) 32%, var(--h3-card)); box-shadow: inset 0 0 0 1.5px var(--h3-accent); }
+    .cramped.view { display: none; }
+    .telling { position: absolute; z-index: 5; left: 50%; bottom: 74px; transform: translateX(-50%); width: max-content; max-width: min(420px, calc(100% - 32px)); box-sizing: border-box; padding: 10px 14px; border-radius: 11px; background: var(--h3-card); box-shadow: 0 2px 12px rgb(0 0 0 / 0.3); font-size: 14px; line-height: 1.35; text-align: start; }
     .stand-in { position: absolute; top: 64px; left: 12px; padding: 3px 9px; border-radius: 8px; background: color-mix(in srgb, var(--h3-card) 82%, transparent); font-size: 13px; color: var(--h3-soft); pointer-events: none; }
     .no-view { position: absolute; inset: 40% 24px auto; text-align: center; color: var(--h3-soft); }
     .layers .icon { display: none; }
     @container home (max-width: 760px) {
       .roomy { display: none; }
+      .cramped.view { display: flex; }
       .top { inset: 8px 8px auto; flex-wrap: nowrap; }
       .views { right: 8px; top: 58px; }
       .views-open { width: 44px; padding: 0; justify-content: center; }

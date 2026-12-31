@@ -53,6 +53,7 @@ bins: {day: thursday, room: patio, at: [8, -4]}      # also `every: 2` with `fro
 weather: weather.home    # false for none; the first weather entity by itself
 power_total: sensor.home_power
 low_battery: 20
+realistic: home-3d # your own pictures of the rooms, in /config/control_room/private/home-3d (see The realistic look)
 effects: true      # false: nothing moves by itself
 wall: false        # true: start as a wall screen
 wake: false        # act: the first touch of a resting wall screen already works what it lands on; else it only wakes the screen
@@ -139,6 +140,26 @@ The **wall screen** button fills the screen with the picture and a clock. A minu
 house, and it dims from 10 at night to 6 in the morning. Adding `?wall` to the address starts it that way.
 
 Nothing is drawn while nothing changes. Fans and weather stop when the card is out of sight or the device asks for reduced motion.
+
+## The realistic look
+
+With `realistic: <folder>` the picture gets a button (on a phone it is under "Choose a view") that shows the rooms as realistic
+pictures in 3D. Each room's light was worked out beforehand, one picture for each lamp and one for daylight, and the card adds them
+up: lamps still switch, dim and change colour. Every screen remembers whether it is on.
+
+The files show what your home looks like inside, so they don't belong in this library. Put them in
+`/config/control_room/private/<folder>/`, which Control Room only hands out to someone who is logged in. They are made outside
+Home Assistant (3D models with baked light); the card only shows them. The folder holds:
+
+- `index.json`: `rooms` (each set of pictures and the plan's rooms it shows), `lamps` (name, room and place of each lamp in them)
+  and `open` (rooms whose floor has a hole for stairs). A light of yours works the nearest lamp in its room, up to 6 feet away.
+- a folder for each set: `room.json` (shape, materials), `light_*.webp` and `env_*.webp` (the light and what is mirrored, for
+  daylight and each lamp), and smaller `h_` and `q_` copies for phones and whole floors.
+- the surfaces, `<name>.webp` and `h_<name>.webp`.
+
+What to know: doors and fans stand still in this look, lights and locks are round symbols again, and a room's pictures don't change
+when you move furniture or lamps in the editor. Rooms without pictures keep the ordinary look. If a device can't draw it, the card
+says why and goes back to the ordinary look.
 
 ## Colours
 

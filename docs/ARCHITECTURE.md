@@ -130,6 +130,8 @@ do this. The `ha` service is the only one that keeps it.
 - Your libraries in `/config/control_room/libraries/<folder>/` are served from
   `/control_room/lib/<id>/<digest>/...`, only from the index made when they were scanned. Nothing else on disk is
   reachable, and only listed file types are served.
+- Your own files for the cards, in `/config/control_room/private/`, are served from `/api/control_room/private/<path>`. Unlike
+  the addresses above this one needs a login (any user's), and it hands out only pictures and JSON from inside that folder.
 - `/control_room/sdk.js` re-exports the current SDK, so libraries import one stable address.
 
 ## Writes
