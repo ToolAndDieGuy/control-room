@@ -21,6 +21,8 @@ The 3D home (card 0.8.0):
   (`poured`) and a look for the inside of a floor's walls (`inside`).
   An upper floor can stand among the real roofs around it instead of on flat ground (`ground: false`), and `doors: {color}` colours
   all hinged doors.
+- **Rooms that look like the rooms.** Wall colours per room, a colour for casings and window frames, doorways without doors, doors with
+  glass, rugs, bare studs, open stairs and padded furniture. A warning tints its room more lightly, so the room stays visible.
 - **Fixed: a tap could get lost** on a room's number or a warning when something in the house changed while the finger was down.
 - No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
 

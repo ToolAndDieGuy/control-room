@@ -2,7 +2,7 @@
 // Inside the view everything is in feet: x right, y down the drawing, z up.
 
 /** What a surface looks like close up; the view's shader draws each by its number. */
-export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12, poured: 13 };
+export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12, poured: 13, rug: 14, studs: 15 };
 const FEET = { ft: 1, m: 3.280839895, in: 1 / 12, cm: 0.03280839895 };
 
 /** A length: a number in the plan's unit, or feet and inches as written on a drawing: 12'6", 12' 6 1/2", 9". */
@@ -56,6 +56,7 @@ export function readPlan(raw) {
         ...(room.temperature && { temperature: String(room.temperature) }), // the reading that stands for this room
         floor: room.floor ?? "wood",
         ...(room.color && { color: String(room.color) }),
+        ...(room.walls && { walls: { ...room.walls, surface: surface(room.walls.surface ?? "plain", `${where}, walls`) } }), // what its walls look like: {color, surface}
         outdoor: Boolean(room.outdoor || room.away),
         away: Boolean(room.away),
         level: level.id ?? `level_${li}`,
@@ -79,21 +80,21 @@ export function readPlan(raw) {
             openings.add(o.id);
           }
           const type = o.type ?? "door";
-          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0, ...(o.color && { color: String(o.color) }) };
+          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0, ...(o.color && { color: String(o.color) }), ...(o.glass && { glass: true }) };
         })
         .sort((a, b) => a.at - b.at);
       for (let i = 1; i < list.length; i++)
         if (list[i].at < list[i - 1].at + list[i - 1].w - 0.01) throw new Error(`plan: ${where}: two openings overlap`);
-      return { from, to, length, t: wall.t === undefined ? 0.4 : num(wall.t, where), openings: list };
+      return { from, to, length, t: wall.t === undefined ? 0.4 : num(wall.t, where), openings: list, ...(wall.inside && { inside: { ...wall.inside, surface: surface(wall.inside.surface ?? "plain", where) } }) };
     });
     const furniture = (level.furniture ?? []).map((f, i) => {
       const where = `${lname}, furniture ${i + 1}`;
-      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.shape === "roof" && f.ends && { ends: f.ends }), ...(f.surface && { surface: surface(f.surface, where) }) };
+      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope", "soft"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.shape === "roof" && f.ends && { ends: f.ends }), ...(f.surface && { surface: surface(f.surface, where) }) };
     });
     const fixtures = (level.fixtures ?? []).map((f, i) => ({ at: pair(f.at, `${lname}, fixture ${i + 1}`), name: f.name ?? "Light without a switch", entity: f.entity ?? level.fixtures_entity ?? null, ...(f.fan && { fan: true }), ...(f.icon && { icon: String(f.icon) }) }));
     const stairs = (level.stairs ?? []).map((s, i) => {
       const where = `${lname}, stairs ${i + 1}`;
-      return { at: pair(s.at, where), size: pair(s.size, where), steps: s.steps ?? 10, up: s.up ?? "north", down: Boolean(s.down), rise: s.rise === undefined ? undefined : num(s.rise, where) };
+      return { at: pair(s.at, where), size: pair(s.size, where), steps: s.steps ?? 10, up: s.up ?? "north", down: Boolean(s.down), ...(s.open && { open: true }), ...(s.color && { color: String(s.color) }), rise: s.rise === undefined ? undefined : num(s.rise, where) };
     });
     return {
       id: level.id ?? `level_${li}`,
@@ -110,7 +111,7 @@ export function readPlan(raw) {
     };
   });
   if (raw.north !== undefined && !Number.isFinite(raw.north)) throw new Error("plan: north must be the compass bearing, in degrees, that the top of the plan points to");
-  return { standIn: Boolean(raw.standIn), north: raw.north ?? null, doors: raw.doors ?? null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
+  return { standIn: Boolean(raw.standIn), north: raw.north ?? null, doors: raw.doors ?? null, trim: raw.trim ? String(raw.trim) : null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
 }
 const toFeetDefault = (feet, unit) => feet / FEET[unit];
 
@@ -224,12 +225,12 @@ export function findOpening(plan, id) {
  * A level's solid parts as quads, sorted into the room whose light falls on them ("outside" for everything else, apart from rooms marked `away`).
  * Each quad is {p: [four corners], n: normal, color, cap}; `cap` marks the cut through a wall.
  */
-export function levelQuads(level, cut, wallColor = "#cfccc6") {
+export function levelQuads(level, cut, wallColor = "#cfccc6", trimColor = null) {
   const groups = new Map();
   const add = (room, quad) => {
     const key = room && (!room.outdoor || room.away) ? room.id : "outside";
     if (quad.wall) {
-      const look = key === "outside" ? level.siding : level.inside;
+      const look = key === "outside" ? level.siding : (quad.look ?? room.walls ?? level.inside);
       quad = { ...quad, color: look?.color ?? wallColor, grain: SURFACES[look?.surface] ?? 0, wall: true };
     }
     if (!groups.has(key)) groups.set(key, []);
@@ -238,6 +239,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
   const corners = level.rooms.flatMap((r) => r.at);
 
   for (const wall of level.walls) {
+    const look = wall.inside; // this wall alone, on its room side
     const top = Math.min(cut, level.height);
     const [fx, fy] = wall.from;
     const d = [(wall.to[0] - fx) / wall.length, (wall.to[1] - fy) / wall.length];
@@ -270,7 +272,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
         const hi = Math.max(h, before);
         const end = i === 0 || s1 === undefined;
         const room = roomBy(s0 + face * (end ? 0.3 : 0), end ? 0 : half + 0.3);
-        add(room, { p: [at(s0, -half, lo), at(s0, half, lo), at(s0, half, hi), at(s0, -half, hi)], n: [d[0] * face, d[1] * face, 0], wall: true });
+        add(room, { p: [at(s0, -half, lo), at(s0, half, lo), at(s0, half, hi), at(s0, -half, hi)], n: [d[0] * face, d[1] * face, 0], wall: true, look });
       }
       before = h;
       if (s1 === undefined || s1 - s0 < 0.001 || h < 0.001) continue;
@@ -280,6 +282,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
           p: [at(s0, side * half, 0), at(s1, side * half, 0), at(s1, side * half, h), at(s0, side * half, h)],
           n: [n[0] * side, n[1] * side, 0],
           wall: true,
+          look,
         });
       add(roomBy(mid, half + 0.3), {
         p: [at(s0, -half, h), at(s1, -half, h), at(s1, half, h), at(s0, half, h)],
@@ -291,7 +294,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
   }
 
   // Window sills and frames, and the casing of doors: trim that stands a little proud of the wall.
-  const trim = "#e6e3dc";
+  const trim = trimColor ?? "#e6e3dc";
   for (const wall of level.walls) {
     const top = Math.min(cut, level.height);
     const d = [(wall.to[0] - wall.from[0]) / wall.length, (wall.to[1] - wall.from[1]) / wall.length];
@@ -301,7 +304,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
       const c = [at(s0, a, 0), at(s1, a, 0), at(s1, b, 0), at(s0, b, 0)].map(([x, y]) => [x, y]);
       const middle = at((s0 + s1) / 2, (a + b) / 2 + Math.sign(a + b) * 0.4, 0);
       const room = roomAt(level, [middle[0], middle[1]]);
-      const put = (p, normal) => add(room, { p, n: normal, color: trim });
+      const put = (p, normal) => add(room, { p, n: normal, color: room && !room.outdoor ? trim : "#e6e3dc" });
       put(c.map((q) => [...q, z1]), [0, 0, 1]);
       const sides = [[0, 1, [-n[0], -n[1], 0]], [1, 2, [d[0], d[1], 0]], [2, 3, [n[0], n[1], 0]], [3, 0, [-d[0], -d[1], 0]]];
       for (const [i, j, normal] of sides) put([[...c[i], z0], [...c[j], z0], [...c[j], z1], [...c[i], z1]], normal);
@@ -309,7 +312,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
     const half = wall.t / 2;
     for (const o of wall.openings) {
       const low = o.type === "window" ? o.sill : 0;
-      if (top - low < 0.4) continue;
+      if (top - low < 0.4 || o.type === "gap") continue; // a gap is a way through without a door or casing
       for (const side of [-1, 1]) {
         const [a, b] = side > 0 ? [half, half + 0.07] : [-half - 0.07, -half];
         slab(o.at - 0.22, o.at, a, b, Math.max(0, low - 0.2), top);
@@ -337,6 +340,24 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
     q([[x, Y, z0], [X, Y, z0], [X, Y, z1], [x, Y, z1]], [0, 1, 0]);
     q([[x, y, z0], [x, Y, z0], [x, Y, z1], [x, y, z1]], [-1, 0, 0]);
     q([[X, y, z0], [X, Y, z0], [X, Y, z1], [X, y, z1]], [1, 0, 0]);
+  };
+  // Something padded: a box whose upper edges are rounded off.
+  const soft = ([x, y], [w, dpt], z0, h, color, grain) => {
+    const room = owner(x + w / 2, y + dpt / 2);
+    const r = Math.min(0.28, h * 0.45, w * 0.3, dpt * 0.3);
+    const ring = (a) => { // the outline, `a` of the way round the edge
+      const [i, c] = [r * (1 - Math.cos(a)), r * 0.7];
+      const [x0, y0, x1, y1, z] = [x + i, y + i, x + w - i, y + dpt - i, z0 + h - r + r * Math.sin(a)];
+      return [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]].map((p) => [...p, z]);
+    };
+    const S = Math.SQRT1_2;
+    const out = [[0, -1], [S, -S], [1, 0], [S, S], [0, 1], [-S, S], [-1, 0], [-S, -S]];
+    const rings = [0, 1, 2, 3].map((k) => ring((k * Math.PI) / 6));
+    const band = (low, high, up) => out.forEach(([a, b], k) => add(room, { p: [low[k], low[(k + 1) % 8], high[(k + 1) % 8], high[k]], n: [a * Math.cos(up), b * Math.cos(up), Math.sin(up)], color, grain }));
+    band(rings[0].map(([a, b]) => [a, b, z0]), rings[0], 0);
+    for (let k = 0; k < 3; k++) band(rings[k], rings[k + 1], ((k + 0.5) * Math.PI) / 6);
+    const t = rings[3];
+    for (const [a, b, c, d] of [[0, 1, 2, 7], [7, 2, 3, 6], [6, 3, 4, 5]]) add(room, { p: [t[a], t[b], t[c], t[d]], n: [0, 0, 1], color, grain });
   };
   // A gable roof: its ridge runs along the longer side.
   const roof = ([x, y], [w, dpt], z0, h, color, grain, ends) => {
@@ -397,6 +418,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
     if (f.shape === "roof") roof(f.at, f.size, f.z, f.h, f.color, grain, f.ends);
     else if (f.shape === "slope") slope(f.at, f.size, f.z, f.h, f.color, grain, f.up);
     else if (f.shape === "round") round(f.at, f.size, f.z, f.z + f.h, f.color, grain);
+    else if (f.shape === "soft") soft(f.at, f.size, f.z, f.h, f.color, grain);
     else if (f.shape === "bush") bush(f.at, f.size, f.z, f.h, f.color);
     else box(f.at[0], f.at[1], f.size[0], f.size[1], f.z, f.z + f.h, f.color, grain);
   }
@@ -411,7 +433,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
       size[along] = run;
       // Stairs going up stop at the cut; the ones that lead down are drawn flat, shaded step by step.
       const h = s.down ? 0.06 : Math.min(((i + 1) / s.steps) * (s.rise ?? level.height), cut - 0.1);
-      box(pos[0], pos[1], size[0], size[1], 0, h, s.down ? (i % 2 ? "#5d5146" : "#6b5e51") : "#96795a");
+      box(pos[0], pos[1], size[0], size[1], s.open ? Math.max(0, h - 0.14) : 0, h, s.down ? (i % 2 ? "#5d5146" : "#6b5e51") : (s.color ?? "#96795a"));
     }
   }
   return groups;

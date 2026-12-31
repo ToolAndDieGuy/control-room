@@ -61,6 +61,8 @@ float texture_(float kind, vec3 p, vec3 n) {
   if (kind < 10.5) { vec2 r = abs(n.x) > abs(n.z) ? p.zx : p.xz;  float row = floor(r.y / 0.55); return 1.0 - 0.26 * seam(r.y, 0.55, 0.03) + 0.24 * (hash(vec2(row, floor((r.x + mod(row, 2.0) * 0.6) / 1.1))) - 0.5); }
   if (kind < 11.5) { float row = floor(p.y / 0.67); return 1.0 - 0.22 * max(seam(p.y, 0.67, 0.03), seam(across + mod(row, 2.0) * 0.67, 1.33, 0.03)) * step(abs(n.y), 0.5) + 0.07 * grit(vec2(across, p.y) * 6.0); }
   if (kind < 12.5) return 1.0 - 0.45 * seam(p.y, 0.17, 0.045) * step(abs(n.y), 0.5);
+  if (kind > 13.5 && kind < 14.5) { float worn = noise(p.xz * 2.2) * 0.6 + noise(p.xz * 7.0) * 0.4; return 0.72 + 0.72 * smoothstep(0.3, 0.7, worn) + 0.10 * grit(p.xz * 14.0); } // a worn patterned rug
+  if (kind > 14.5) return 0.62 + 0.75 * (1.0 - smoothstep(0.07, 0.07 + fwidth(across) * 1.4 + 0.005, abs(fract(across / 1.333) - 0.5) * 1.333)) + 0.08 * grit(vec2(across, p.y) * 3.0); // bare studs, and what is behind them
   // poured concrete: the joints and tie holes its forms left, and uneven grey
   vec2 q = vec2(across, p.y);
   vec2 tie = (abs(fract(q / 2.0) - 0.5) - vec2(0.0, 0.25)) * 2.0;
@@ -280,7 +282,7 @@ export class HomeView {
       entry.away = new THREE.Group(); // rooms across the yard: drawn only when their level is looked at on its own
       group.add(entry.away);
 
-      const quads = levelQuads(level, plan.cut);
+      const quads = levelQuads(level, plan.cut, undefined, plan.trim);
       for (const room of level.rooms) {
         const parent = room.away ? entry.away : group;
         if (room.away) ground(bounds(room.at), parent, room.id);
@@ -398,6 +400,7 @@ export class HomeView {
     for (const entry of this.levels)
       for (const wall of entry.level.walls)
         for (const o of wall.openings) {
+          if (o.type === "gap") continue;
           const free = o.type === "door" && !o.id;
           if (free && (o.w < 1.2 || o.w > 3.3)) continue;
           const d = [(wall.to[0] - wall.from[0]) / wall.length, (wall.to[1] - wall.from[1]) / wall.length];
@@ -406,7 +409,7 @@ export class HomeView {
           const mid = [wall.from[0] + d[0] * (o.at + o.w / 2), wall.from[1] + d[1] * (o.at + o.w / 2)];
           const beside = [1, -1].map((k) => roomAt(entry.level, [mid[0] - d[1] * k, mid[1] + d[0] * k]));
           const [a, b] = beside.map((r) => (!r || r.outdoor ? 0 : this.size(r))); // it opens into the larger room, never outwards
-          const made = makeLeaf(o.type, o.w, h, !a || !b, o.color ?? (o.type === "door" ? plan.doors?.color : undefined));
+          const made = makeLeaf(o.type, o.w, h, !a || !b, o.color ?? (o.type === "door" ? plan.doors?.color : undefined), o.glass);
           const leaf = made.object;
           leaf.position.set(wall.from[0] + d[0] * o.at, o.sill, wall.from[1] + d[1] * o.at);
           leaf.rotation.y = -Math.atan2(d[1], d[0]);
@@ -645,7 +648,7 @@ export class HomeView {
       u.lift.value = focus.room === id ? 0.07 : 0;
       const worst = this.troubles.get(id)?.level;
       const urgent = worst === "alarm" || worst === "warning";
-      const tint = urgent ? { color: colors[worst], by: 0.26 } : tints?.get(id);
+      const tint = urgent ? { color: colors[worst], by: worst === "alarm" ? 0.26 : 0.14 } : tints?.get(id);
       u.tintBy.value = tint?.by ?? 0;
       if (tint) u.tint.value.set(tint.color);
       line.visible = focus.room === id || urgent;
@@ -1055,7 +1058,7 @@ export class HomeView {
     for (const [id, t] of this.troubles) {
       if (t.level !== "alarm" && t.level !== "warning") continue;
       const { level, material } = this.rooms.get(id);
-      material.uniforms.tintBy.value = 0.36 + 0.2 * Math.sin(this.effects.clock.value * (t.level === "alarm" ? 4.2 : 2));
+      material.uniforms.tintBy.value = t.level === "alarm" ? 0.36 + 0.2 * Math.sin(this.effects.clock.value * 4.2) : 0.14 + 0.08 * Math.sin(this.effects.clock.value * 2);
       busy ||= level.group.visible;
     }
     return busy;

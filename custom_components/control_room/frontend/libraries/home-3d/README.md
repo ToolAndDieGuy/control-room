@@ -80,6 +80,10 @@ height: 640px      # only in a sections view; a panel view fills the screen
 - A door with an `id` follows its sensor, lock or opener: it swings, slides or rolls up. One without an `id` (up to 3.3 ft wide) stands open; a
   tap swings it in the picture only. `color` on an opening is the colour of its door, and `doors: {color}` on the
   plan that of all hinged ones.
+  `type: gap` is a way through without a door or casing, `glass: true` a door with a pane, and `trim` on the plan the colour of the
+  casings and window frames inside the house.
+- What a room looks like: `color` and `floor` for its floor, `walls: {color, surface}` for its walls (`inside` on one wall for that
+  wall alone), `shape: soft` for padded furniture, `surface: rug` and `surface: studs`; stairs take a `color` and `open: true`.
 - `ground: false` on an upper floor leaves out the flat ground, so it can stand among the roofs of the floor below: `roof` (with
   `ends: {color, surface}` for its gables) and `slope` furniture, which may start below the floor (a negative `z`).
 - A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one symbol: a tap switches the

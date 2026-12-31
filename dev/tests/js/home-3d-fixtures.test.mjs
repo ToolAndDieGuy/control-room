@@ -99,3 +99,20 @@ test("an upper floor among roofs: they count for its size, and gables have a loo
   assert.equal(ends.length, 2);
   assert.equal(levelBounds(plan({ furniture: [roof] }).levels[0]).x1, 10, "on ground of its own only the rooms count");
 });
+
+test("a room's own walls, one wall's own inside, the trim, gaps and padded furniture", () => {
+  const level = {
+    id: "a", rooms: [{ id: "den", at: [[0, 0], [10, 0], [10, 10], [0, 10]], walls: { color: "#112233" } }],
+    walls: [{ from: [0, 0], to: [10, 0], openings: [{ at: 1, w: 3, type: "gap" }] }, { from: [0, 10], to: [10, 10], inside: { color: "#445566", surface: "studs" }, openings: [{ at: 1, w: 3 }] }],
+    furniture: [{ at: [4, 4], size: [2, 2], h: 1, color: "#778899", shape: "soft", surface: "rug" }],
+  };
+  const p = readPlan({ trim: "#aa5500", levels: [level] });
+  const quads = levelQuads(p.levels[0], 4, undefined, p.trim).get("den");
+  const of = (color) => quads.filter((q) => q.color === color);
+  assert.ok(of("#112233").length && of("#112233").every((q) => q.p[0][1] < 5));
+  assert.ok(of("#445566").length && of("#445566").every((q) => q.p[0][1] > 5));
+  assert.ok(of("#aa5500").length && of("#aa5500").every((q) => q.p[0][1] > 5), "a gap has no casing");
+  const pad = of("#778899");
+  assert.ok(pad.every((q) => q.p.every(([x, y, z]) => x >= 4 && x <= 6 && y >= 4 && y <= 6 && z >= 0 && z <= 1.0001 && [x, y, z].every(Number.isFinite))));
+  assert.throws(() => readPlan({ levels: [{ ...level, rooms: [{ ...level.rooms[0], walls: { surface: "velvet" } }] }] }), /den, walls: surface/);
+});

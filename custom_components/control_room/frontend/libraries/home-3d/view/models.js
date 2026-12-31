@@ -288,7 +288,7 @@ const darker = (c, k = 0.82) => `#${new THREE.Color(c).multiplyScalar(k).getHexS
  * A door, slider, window or garage door in its opening, from its near edge along x. {object, parts, materials}: `parts`
  * move, see poseLeaf(). `h`: as tall as the cut walls show it. `front`: a door to the outside. `own`: its colour in the plan.
  */
-export function makeLeaf(type, w, h, front, own) {
+export function makeLeaf(type, w, h, front, own, glass = false) {
   const object = new THREE.Group();
   const materials = [];
   const add = (s, parent = object) => {
@@ -310,11 +310,14 @@ export function makeLeaf(type, w, h, front, own) {
     const s = new Shape();
     const color = own ?? (front ? "#a9a49a" : "#e4e1da");
     const inset = darker(color);
-    s.box(w / 2, 0, 0, w, 0.13, h, color);
     const half = w / 2 - 0.42;
-    if (half > 0.2) for (const x of [0.3, w / 2 + 0.12]) for (const [z, ph] of [[0.35, 1.7], [2.4, h - 2.6]]) if (ph > 0.3) for (const y of [0.065, -0.065]) s.box(x + half / 2, y, z, half, 0.03, ph, inset);
+    if (glass) for (const [x, z, pw, ph] of [[w / 2, 0, w, 1.1], [0.21, 1.1, 0.42, h - 1.1], [w - 0.21, 1.1, 0.42, h - 1.1], [w / 2, h - 0.12, w - 0.84, 0.12]]) s.box(x, 0, z, pw, 0.13, ph, color);
+    else s.box(w / 2, 0, 0, w, 0.13, h, color);
+    if (half > 0.2 && !glass) for (const x of [0.3, w / 2 + 0.12]) for (const [z, ph] of [[0.35, 1.7], [2.4, h - 2.6]]) if (ph > 0.3) for (const y of [0.065, -0.065]) s.box(x + half / 2, y, z, half, 0.03, ph, inset);
     for (const y of [1, -1]) s.rod([w - 0.26, 0, 2.85], [w - 0.26, y * 0.26, 2.85], 0.045, BRASS).ball(w - 0.26, y * 0.28, 2.85, 0.11, BRASS);
-    parts.push(add(s));
+    const leaf = add(s);
+    if (glass) pane(0.42, 1.1, w - 0.84, h - 1.22, leaf);
+    parts.push(leaf);
   } else if (type === "slider") {
     for (const [x, y] of [[0, -0.07], [w / 2, 0.07]]) {
       const part = new THREE.Group();
