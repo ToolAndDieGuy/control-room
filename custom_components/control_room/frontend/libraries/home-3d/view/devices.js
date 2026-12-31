@@ -34,7 +34,7 @@ const KIND_LAYER = {
 export const KINDS = Object.keys(KIND_LAYER);
 export const layerOf = (kind) => KIND_LAYER[kind] ?? "more";
 /** The other entities a device is read from: a machine's thermometer, a plug, a lamp's power reading. */
-export const PARTS = ["watts", "temperature", "plug", "alarm", "part_of", "battery"];
+export const PARTS = ["watts", "temperature", "plug", "alarm", "part_of", "battery", "fan"];
 /** Every entity whose change can change the picture. */
 export const entitiesOf = (d) => [d.entity, ...PARTS.map((k) => d[k])].filter((id) => typeof id === "string");
 /** Does it show in this view? What has a power reading is also in the power view. */
@@ -131,7 +131,9 @@ export function placeDevices(plan, listed, hass, { auto = true, hide = [] } = {}
     );
   };
 
+  const joined = new Set(listed.map((d) => d.fan).filter(Boolean)); // fans that share a fixture with a light
   for (const d of listed) {
+    if (joined.has(d.entity)) continue;
     const device = { ...d, kind: d.kind ?? kindOf(d.entity, states[d.entity]?.attributes) ?? "sensor" };
     const opening = d.opening ? findOpening(plan, d.opening) : null;
     if (opening && !d.at) {
@@ -177,6 +179,8 @@ export function placeDevices(plan, listed, hass, { auto = true, hide = [] } = {}
     const spots = taken + list.length === 1 ? [middle(room)] : spread(room, list.length);
     list.forEach(({ device }, i) => placed.push({ ...device, level: level.id, room: room.id, at: [...spots[i], HEIGHT[device.kind] ?? 3] }));
   }
+  // The fan of a fixture with a light is a device like any other, but for its symbol: that is the light's (`joined`).
+  for (const d of [...placed]) if (d.fan) placed.push({ entity: d.fan, kind: "fan", joined: d.entity, level: d.level, room: d.room, at: [d.at[0], d.at[1], d.at[2]] });
   const rank = (d) => KINDS.indexOf(d.kind);
   placed.sort((a, b) => rank(a) - rank(b));
   unplaced.sort((a, b) => rank(a) - rank(b));
@@ -208,9 +212,33 @@ function machineRuns(device, state) {
   return !RESTING.has(s.toLowerCase());
 }
 
+// What kind of lamp it is, as far as its name tells. First match wins.
+const LAMPS = [
+  [/chandelier/, "chandelier"], [/\btree\b/, "tree"], [/christmas|string|fairy|twinkle/, "string"], [/\bfan\b/, "fanLight"], [/vanity|mirror/, "vanity"],
+  [/book ?(shelf|case)|shelf|cabinet|strip|\bled\b|cove|\btoe/, "strip"], [/flood|spotlights?|\byard\b|security light/, "flood"], [/pendant|island/, "pendant"], [/recess|\bcans?\b|down ?light|\bsink\b/, "recessed"],
+  [/track/, "track"], [/sconce/, "sconce"], [/post light|lamp ?post|path/, "postLamp"], [/porch|deck|patio|driveway|outdoor|outside|coach|front door/, "outdoor"],
+  [/floor lamp/, "floorLamp"], [/desk|reading/, "deskLamp"], [/tube|fluorescent|shop light/, "tube"], [/basement|attic|coop|shed|crawl|bulb/, "light"], [/\blamps?\b/, "lamp"],
+  [/ceiling|main|overhead|closet|landing|hall|foyer|entry|bath|laundry|garage|kitchen|dining/, "ceilingLight"],
+];
+/** The symbol for a light: its fixture's, or a plain bulb when nothing tells. */
+export function lightSymbol(device, name = "") {
+  if (device.fan) return "fanLight";
+  const words = `${name} ${name ? "" : device.entity.split(".")[1]}`.toLowerCase().replace(/[_-]+/g, " ");
+  return LAMPS.find(([re]) => re.test(words))?.[1] ?? "light";
+}
+
 /** A device's state in plain terms: {on, level, text, icon, missing, name, ...}. level is normal/advisory/warning/alarm. */
 export function readState(device, hass, now = Date.now()) {
   const out = readKind(device, hass, now);
+  if (device.kind === "light") {
+    const sign = lightSymbol(device, out.name);
+    if (sign !== "light") out.icon = sign; // a plain bulb is drawn filled or hollow
+    if (device.fan) {
+      const fan = readKind({ entity: device.fan, kind: "fan" }, hass, now);
+      out.fan = { on: fan.on, text: fan.text, missing: fan.missing };
+      out.text += `, fan ${fan.text === "Off" || fan.text === "On" ? fan.text.toLowerCase() : fan.text}`;
+    }
+  }
   if (device.icon) out.icon = device.icon; // a symbol of the person's own choice
   return out;
 }

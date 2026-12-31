@@ -1,7 +1,7 @@
 # Home in 3D
 
 A Control Room card library with one card, `custom:home-3d-card`: the home as a cutaway 3D model with its lights and
-other devices in place. Version 0.7.0. It opens on an invented stand-in house until the card is given a `plan`.
+other devices in place. Version 0.8.0. It opens on an invented stand-in house until the card is given a `plan`.
 
 ## Install
 
@@ -65,7 +65,7 @@ height: 640px      # only in a sections view; a panel view fills the screen
   close on the house, and a sign at its edge leads there. It is drawn when its level is picked, not when all levels are shown.
 - Opening types: door, slider, window, garage.
 - `fixtures` on a level are lights that Home Assistant can't switch, such as ones on a pull chain: `- at: [8, 5]`, with a `name` if you
-  like. They show as small rings in the Lights layer and aren't counted. Give one an `entity`, or the level a
+  like. They show as small hollow symbols in the Lights layer and aren't counted. Give one an `entity`, or the level a
   `fixtures_entity` for all of them, when they are wired to a switch that Home Assistant knows: they then light up with it.
 - Floors: wood, tile, carpet, concrete, stone, deck, ground. Optional per level: `furniture` (boxes; `shape: roof` for a gable roof, `shape: round` for a tank, `z` to raise one) and `stairs` (`down: true` for a flight that leads down, `rise` for how high the drawn part climbs).
 - Kinds: light, lock, door, window, garage, climate, temperature, motion, leak, smoke, camera, media, fan, cover, power,
@@ -73,6 +73,11 @@ height: 640px      # only in a sections view; a panel view fills the screen
   is taken for a light: a guess to correct with `kind: switch` or `hide`.
 - `north` on the plan is the compass bearing its top points to (0 is north). With it the sun falls through the right windows and
   the rain blows the right way.
+- A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one symbol: a tap switches the
+  light, holding it opens both. In the list the fan has a button of its own beside the light's switch.
+- A light's symbol follows its name (chandelier, vanity, string lights, lamp, porch, island and so on); `icon` picks another:
+  light, ceilingLight, fanLight, pendant, chandelier, recessed, track, tube, sconce, vanity, lamp, floorLamp, deskLamp, strip, string, tree,
+  outdoor, postLamp or flood. A fixture takes `icon` too.
 - A ceiling fan on an ordinary switch is a fixture with `fan: true`: it is drawn and stays still.
 - Kind `machine` is anything that runs: `runs_above: 20` for a power reading, `running: [Running]` for a word, else "on". It can also
   have `watts`, `temperature` with `high_warning` and `high_alarm`, `plug`, `alarm` (entities), and `blades: [x, y, height, radius]` for a
@@ -134,5 +139,6 @@ three.js 0.187.0 (MIT, `vendor/LICENSE-three.txt`); icon outlines from Material 
 ## Looks
 
 `surface` on a piece of `furniture` draws it as `planks`, `tile`, `carpet`, `concrete`, `grass`, `siding`, `battens`, `brick`, `ribs`,
-`shingles`, `blocks` or `louvers`; `shape` is `box`, `round`, `roof` or `bush`. A level can have `ground: {color, surface}` for what lies
-around it and `siding: {color, surface}` for the outside of its walls, and a room its own `color`.
+`shingles`, `blocks`, `louvers` or `poured` (a poured concrete wall); `shape` is `box`, `round`, `roof`, `bush` or `slope` (a slanted roof that
+rises from the floor towards `up: north | south | east | west`, for a room under the roof). A level can have `ground: {color, surface}` for what lies
+around it and `siding: {color, surface}` for the outside of its walls, `inside: {color, surface}` for the inside, and a room its own `color`.

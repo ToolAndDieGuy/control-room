@@ -2,7 +2,7 @@
 // Inside the view everything is in feet: x right, y down the drawing, z up.
 
 /** What a surface looks like close up; the view's shader draws each by its number. */
-export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12 };
+export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12, poured: 13 };
 const FEET = { ft: 1, m: 3.280839895, in: 1 / 12, cm: 0.03280839895 };
 
 /** A length: a number in the plan's unit, or feet and inches as written on a drawing: 12'6", 12' 6 1/2", 9". */
@@ -41,7 +41,7 @@ export function readPlan(raw) {
     return name;
   };
   const levels = raw.levels.map((level, li) => {
-    for (const part of ["ground", "siding"]) if (level[part]) surface(level[part].surface ?? "plain", `${level.name ?? level.id}, ${part}`);
+    for (const part of ["ground", "siding", "inside"]) if (level[part]) surface(level[part].surface ?? "plain", `${level.name ?? level.id}, ${part}`);
     const lname = level.name ?? level.id ?? `level ${li + 1}`;
     const rooms = (level.rooms ?? []).map((room) => {
       const where = `${lname}, ${room.name ?? room.id}`;
@@ -88,9 +88,9 @@ export function readPlan(raw) {
     });
     const furniture = (level.furniture ?? []).map((f, i) => {
       const where = `${lname}, furniture ${i + 1}`;
-      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.surface && { surface: surface(f.surface, where) }) };
+      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.surface && { surface: surface(f.surface, where) }) };
     });
-    const fixtures = (level.fixtures ?? []).map((f, i) => ({ at: pair(f.at, `${lname}, fixture ${i + 1}`), name: f.name ?? "Light without a switch", entity: f.entity ?? level.fixtures_entity ?? null, ...(f.fan && { fan: true }) }));
+    const fixtures = (level.fixtures ?? []).map((f, i) => ({ at: pair(f.at, `${lname}, fixture ${i + 1}`), name: f.name ?? "Light without a switch", entity: f.entity ?? level.fixtures_entity ?? null, ...(f.fan && { fan: true }), ...(f.icon && { icon: String(f.icon) }) }));
     const stairs = (level.stairs ?? []).map((s, i) => {
       const where = `${lname}, stairs ${i + 1}`;
       return { at: pair(s.at, where), size: pair(s.size, where), steps: s.steps ?? 10, up: s.up ?? "north", down: Boolean(s.down), rise: s.rise === undefined ? undefined : num(s.rise, where) };
@@ -101,6 +101,7 @@ export function readPlan(raw) {
       height: level.height === undefined ? 8 : num(level.height, lname),
       ground: level.ground ?? null, // what lies around it: {color, surface}
       siding: level.siding ?? null, // the outside of its walls: {color, surface}
+      inside: level.inside ?? null, // and their inside
       rooms,
       walls,
       furniture,
@@ -211,7 +212,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
   const add = (room, quad) => {
     const key = room && (!room.outdoor || room.away) ? room.id : "outside";
     if (quad.wall) {
-      const look = key === "outside" ? level.siding : null;
+      const look = key === "outside" ? level.siding : level.inside;
       quad = { ...quad, color: look?.color ?? wallColor, grain: SURFACES[look?.surface] ?? 0, wall: true };
     }
     if (!groups.has(key)) groups.set(key, []);
@@ -335,6 +336,19 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
       add(room, { p: [at(end * len, 0, z0), at(end * len, span, z0), peak, peak], n: n(end ? 1 : -1, 0, 0), color });
     }
   };
+  // A slanted roof up to where it is cut: it rises from the floor towards `up`, and that side stands open.
+  const slope = ([x, y], [w, dpt], z0, h, color, grain, up) => {
+    const room = owner(x + w / 2, y + dpt / 2);
+    const along = up === "north" || up === "south"; // it rises along y
+    const [len, run] = along ? [w, dpt] : [dpt, w];
+    const back = up === "north" || up === "west";
+    const at = (a, b, z) => (along ? [x + a, y + (back ? run - b : b), z] : [x + (back ? run - b : b), y + a, z]);
+    const n = (a, b, z) => (along ? [a, back ? -b : b, z] : [back ? -b : b, a, z]);
+    const long = Math.hypot(h, run);
+    add(room, { p: [at(0, 0, z0), at(len, 0, z0), at(len, run, z0 + h), at(0, run, z0 + h)], n: n(0, -h / long, run / long), color, grain });
+    add(room, { p: [at(0, run, z0), at(len, run, z0), at(len, run, z0 + h), at(0, run, z0 + h)], n: n(0, 1, 0), color: "#a08a68" });
+    for (const end of [0, 1]) add(room, { p: [at(end * len, 0, z0), at(end * len, run, z0), at(end * len, run, z0 + h), at(end * len, run, z0 + h)], n: n(end ? 1 : -1, 0, 0), color: level.siding?.color ?? color, grain: SURFACES[level.siding?.surface] ?? 0 });
+  };
   // A tank, standing.
   const round = ([x, y], [w, dpt], z0, z1, color, grain) => {
     const room = owner(x + w / 2, y + dpt / 2);
@@ -364,6 +378,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
   for (const f of level.furniture) {
     const grain = SURFACES[f.surface] ?? 0;
     if (f.shape === "roof") roof(f.at, f.size, f.z, f.h, f.color, grain);
+    else if (f.shape === "slope") slope(f.at, f.size, f.z, f.h, f.color, grain, f.up);
     else if (f.shape === "round") round(f.at, f.size, f.z, f.z + f.h, f.color, grain);
     else if (f.shape === "bush") bush(f.at, f.size, f.z, f.h, f.color);
     else box(f.at[0], f.at[1], f.size[0], f.size[1], f.z, f.z + f.h, f.color, grain);
@@ -414,7 +429,7 @@ export function levelShade(level) {
       }
   }
   for (const f of level.furniture) {
-    if (f.z > 0.4 || f.h < 0.5 || ["roof", "bush"].includes(f.shape) || Math.min(...f.size) < 0.5) continue;
+    if (f.z > 0.4 || f.h < 0.5 || ["roof", "bush", "slope"].includes(f.shape) || Math.min(...f.size) < 0.5) continue;
     const [x0, y0, x1, y1] = [f.at[0], f.at[1], f.at[0] + f.size[0], f.at[1] + f.size[1]];
     const reach = Math.min(1, 0.3 + f.h * 0.2);
     for (const [a, b, n] of [[[x0, y0], [x1, y0], [0, -1]], [[x1, y0], [x1, y1], [1, 0]], [[x1, y1], [x0, y1], [0, 1]], [[x0, y1], [x0, y0], [-1, 0]]]) put(a, b, n, reach, 0.36);

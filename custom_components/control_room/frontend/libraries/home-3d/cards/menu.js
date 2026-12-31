@@ -58,11 +58,12 @@ function deviceMenu(card, entity) {
     name: r.name,
     parts: html`${head(card, r.name, text, r.icon, work?.level === "warning" ? "warning" : r.level)}
       ${r.missing ? html`<p>It isn't reporting to Home Assistant, so it can't be worked from here.</p>` : nothing}
-      ${tap && !covered ? html`<button type="button" class="act main" ?disabled=${work?.level === "busy"} .press=${{ tap: () => send(tap.to) }}>${tap.label}</button>` : nothing}
+      ${tap && !covered ? html`<button type="button" class="act main" ?disabled=${work?.level === "busy"} .press=${{ tap: () => send(tap.to) }}>${d.fan ? (r.on ? "Light off" : "Light on") : tap.label}</button>` : nothing}
       ${list.map((c) => control(card, entity, c, send))}
       ${timer
         ? card._option("close", `Cancel: off at ${card._clock(Date.parse(timer.at))}`, () => card._ask("later.cancel", { id: timer.id }))
-        : r.on && ENDS.has(domain) ? timers(card, d, r) : nothing}
+        : r.on && ENDS.has(domain) ? timers(card, d, r, d.fan ? "Light off in" : undefined) : nothing}
+      ${fanPart(card, d)}
       ${Number.isFinite(changed) && !r.missing ? html`<p>${d.kind === "light" ? (r.on ? "On since" : "Off since") : ["climate", "temperature", "sensor", "power"].includes(d.kind) ? "Last change" : `${r.text} since`} ${card._when(changed)}${person ? `, by ${person}` : ""}${battery ? `. Battery ${battery.percent}%` : ""}.</p>` : nothing}
       <div class="pair">
         ${card._option("info", "Details", () => (card._closeMenu(), card._more(entity)))}
@@ -72,13 +73,29 @@ function deviceMenu(card, entity) {
   };
 }
 
-function timers(card, d, r) {
+/** The fan that shares the fixture. */
+function fanPart(card, d) {
+  const r = d.fan && card._readings.get(d.fan);
+  if (!r) return nothing;
+  const fan = { entity: d.fan, kind: "fan" };
+  const work = card._works.get(d.fan);
+  const timer = card._timer(d.fan);
+  const send = (command) => card._send(d.fan, command);
+  return html`<div class="part"><strong>Fan</strong><small>${work ? work.text : r.text}</small></div>
+    ${r.missing ? nothing : html`<button type="button" class="act main" ?disabled=${work?.level === "busy"} .press=${{ tap: () => send(r.on ? "off" : "on") }}>${r.on ? "Fan off" : "Fan on"}</button>`}
+    ${abilities(fan, card.hass.states[d.fan]).map((c) => control(card, d.fan, c, send))}
+    ${timer
+      ? card._option("close", `Cancel: fan off at ${card._clock(Date.parse(timer.at))}`, () => card._ask("later.cancel", { id: timer.id }))
+      : r.on ? timers(card, fan, r, "Fan off in") : nothing}`;
+}
+
+function timers(card, d, r, label = "Turn off in") {
   const end = (minutes) => () => {
     const at = Date.now() + minutes * 60000;
     card._closeMenu();
     card._ask("later.add", { entity: d.entity, to: "off", at, name: `Turn off ${r.name}` }, `${r.name} goes off at ${card._clock(at)}`);
   };
-  return html`<div class="control"><span>Turn off in</span><div class="choices">${TIMERS.map((m) => html`<button type="button" class="act small" .press=${{ tap: end(m) }}>${m < 60 ? `${m} min` : `${m / 60} h`}</button>`)}</div></div>`;
+  return html`<div class="control"><span>${label}</span><div class="choices">${TIMERS.map((m) => html`<button type="button" class="act small" .press=${{ tap: end(m) }}>${m < 60 ? `${m} min` : `${m / 60} h`}</button>`)}</div></div>`;
 }
 
 function control(card, entity, c, send) {
@@ -144,6 +161,8 @@ export const menuStyles = css`
   .menu-head strong { display: block; font-size: 16px; line-height: 1.25; font-weight: 600; overflow-wrap: anywhere; }
   .menu-head > .icon { color: var(--mark, var(--h3-soft)); }
   .menu-head .tool { margin: -4px -8px -4px 0; }
+  .part { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--h3-line); }
+  .part strong { font-size: 15px; font-weight: 600; }
   .menu .act { min-height: 44px; }
   .menu .act.small { min-height: 40px; padding: 0 12px; }
   .menu .act.main, .act.main { background: var(--h3-accent); color: var(--text-primary-color, #fff); font-size: 15px; }

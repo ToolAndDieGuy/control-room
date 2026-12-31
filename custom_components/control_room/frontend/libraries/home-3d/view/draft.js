@@ -7,7 +7,7 @@
 const FEET = { ft: 1, m: 3.280839895, in: 1 / 12, cm: 0.03280839895 };
 const copy = (v) => structuredClone(v);
 const round = (n) => Math.round(n * 100) / 100;
-const EXTRAS = ["watts", "temperature", "high_warning", "high_alarm", "plug", "alarm", "part_of", "battery", "running", "runs_above", "loads", "basket", "blades"];
+const EXTRAS = ["watts", "temperature", "high_warning", "high_alarm", "plug", "alarm", "part_of", "battery", "running", "runs_above", "loads", "basket", "blades", "fan"];
 
 /** The same whatever order the keys are in. */
 export function sameConfig(a, b) {
@@ -205,6 +205,30 @@ export class Draft {
         if (entity) x.entity = entity;
         else delete x.entity;
       }
+    });
+  }
+
+  /** A light and a fan in one fixture: one symbol, the light's. `place`: where the light is, when it isn't listed yet. */
+  join(light, fan, place) {
+    return this.step((c) => {
+      c.devices ??= [];
+      let device = c.devices.find((d) => d.entity === light);
+      if (!device) c.devices.push((device = { entity: light, room: place.room, at: place.at.map(round) }));
+      for (const d of c.devices) if (d.fan === fan) delete d.fan;
+      device.fan = fan;
+      delete device.icon;
+      c.devices = c.devices.filter((d) => d.entity !== fan);
+      if (c.hide) c.hide = c.hide.filter((id) => id !== fan && id !== light);
+    });
+  }
+
+  /** Apart again: the fan gets its own symbol beside the light. */
+  part(light, place) {
+    return this.step((c) => {
+      const device = c.devices?.find((d) => d.entity === light);
+      if (!device?.fan) return;
+      c.devices.push({ entity: device.fan, room: place.room, at: [round(place.at[0] + 1.2), round(place.at[1]), round(place.at[2] ?? 7.5)] });
+      delete device.fan;
     });
   }
 

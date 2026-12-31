@@ -184,6 +184,12 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   _deviceOf = (entity) => this._placed.find((d) => d.entity === entity) ?? this._followed().find((d) => d.entity === entity);
 
+  /** What has the symbol: for a fan with a light in it, that light. */
+  _ownerOf = (entity) => {
+    const d = this._deviceOf(entity);
+    return d?.joined ? this._deviceOf(d.joined) : d;
+  };
+
   /** What there is to do about the house, each with its room. */
   _findChores() {
     const out = [];
@@ -318,7 +324,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const view = this._view;
     if (!view) return;
     if (this._newPlan) view.setPlan(this._plan);
-    if (this._newPlan || this._newDevices || this._shownDraft !== Boolean(this._draft)) view.setDevices(this._draft ? this._things() : this._placed, Boolean(this._draft));
+    if (this._newPlan || this._newDevices || this._shownDraft !== Boolean(this._draft)) view.setDevices(this._draft ? [...this._things(), ...this._placed.filter((d) => d.joined)] : this._placed, Boolean(this._draft));
     this._shownDraft = Boolean(this._draft);
     this._newPlan = this._newDevices = false;
     const style = getComputedStyle(this);
@@ -472,7 +478,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._wake(null);
     if (room && this._levelOf(room)) this._pickRoom(room);
     if (device && device.room === room) {
-      this._marked = device.entity;
+      this._marked = device.joined ?? device.entity;
       if (!inLayer(device, this._layer)) this._layer = device.layer;
     }
     if (alarm) this._open = `alarm:${quietKey(alarm)}`;
@@ -536,10 +542,18 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const work = this._works.get(d.entity);
     if (work?.level === "busy") return;
     if (work?.retry) return void work.retry();
+    if (d.fan && this._layer === "more") return this._openMenu({ entity: d.entity }, el); // among the equipment it is the fan as much as the light
     const tap = tapOf(d, this.hass.states[d.entity]);
     if (!tap) return this._openMenu({ entity: d.entity }, el);
     if (tap.ask) return this._openMenu({ entity: d.entity, ask: true }, el);
     this._send(d.entity, tap.to);
+  }
+
+  _tapFan(d) {
+    const work = this._works.get(d.fan);
+    if (work?.level === "busy") return;
+    if (work?.retry) return void work.retry();
+    this._send(d.fan, this._readings.get(d.fan)?.on ? "off" : "on");
   }
 
   _toggleOpen(key) {
@@ -547,7 +561,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
   }
 
   _pin(entity, el) {
-    const device = this._deviceOf(entity);
+    const device = this._ownerOf(entity);
     if (device) this._tap(device, el);
   }
 
@@ -568,6 +582,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   /** Opens beside what was held (`el`); on a phone at the bottom of the screen. */
   _openMenu(menu, el) {
+    if (menu.entity) menu = { ...menu, entity: this._ownerOf(menu.entity)?.entity ?? menu.entity };
     const frame = this.renderRoot.querySelector(".frame").getBoundingClientRect();
     const at = (el?.isConnected ? el : this).getBoundingClientRect();
     this._menu = { ...menu, box: el ? { left: at.left - frame.left, right: at.right - frame.left, top: at.top - frame.top, bottom: at.bottom - frame.top } : null };
@@ -1030,7 +1045,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       ${this._chores.some((c) => c.room === this._room) ? html`<h3>To do</h3><ul class="attention">${this._chores.filter((c) => c.room === this._room).map((c) => this._renderChore(c, false))}</ul>` : nothing}
       ${here.length
         ? layers.map((layer) => {
-            const list = here.filter((d) => inLayer(d, layer.id) && !shown.has(d.entity));
+            const list = here.filter((d) => inLayer(d, layer.id) && !d.joined && !shown.has(d.entity));
             for (const d of list) shown.add(d.entity);
             return list.length ? html`<h3>${layer.name}</h3><ul class="devices">${list.map((d) => this._renderDevice(d))}</ul>` : nothing;
           })
@@ -1064,11 +1079,14 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     const toggles = tap && !tap.ask && ["on", "off"].includes(tap.to) && domainOf(d.entity) !== "media_player";
     const timer = this._timer(d.entity);
     const battery = this._batteries.find((b) => b.of === d.entity && b.low);
-    const text = work ? `${work.text}${work.retry ? ", tap to try again" : ""}` : [r.text, timer ? `off at ${this._clock(Date.parse(timer.at))}` : "", battery ? `battery ${battery.percent}%` : ""].filter(Boolean).join(", ");
+    const fan = d.fan && this._readings.get(d.fan);
+    const spin = this._works.get(d.fan);
+    const text = !work && spin ? `Fan: ${spin.text}` : work ? `${work.text}${work.retry ? ", tap to try again" : ""}` : [r.text, timer ? `off at ${this._clock(Date.parse(timer.at))}` : "", battery ? `battery ${battery.percent}%` : ""].filter(Boolean).join(", ");
     return html`<li data-level=${work?.level === "warning" ? "warning" : r.level} class="${r.missing ? "missing" : ""} ${this._menu?.entity === d.entity ? "open" : ""} ${this._marked === d.entity ? "spot" : ""}">
       <button type="button" class="what" title=${tap ? `Tap: ${tap.label.toLowerCase()}. Hold: more` : "Tap for more"} .press=${{ tap: (el) => this._tap(d, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>
         ${icon(r.icon)}<span>${r.name}<small>${text}</small></span>
       </button>
+      ${fan && !fan.missing ? html`<button type="button" class="tool spin ${fan.on ? "on" : ""}" title="Fan" aria-label="${r.name}: fan" aria-pressed=${fan.on} ?disabled=${spin?.level === "busy"} .press=${{ tap: () => this._tapFan(d), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon("fan")}</button>` : nothing}
       ${target
         ? html`<span class="step">
             <button type="button" class="tool" aria-label="Lower ${r.name}" .press=${{ tap: () => this._setTarget(`${d.entity} target`, d.entity, target, -1) }}>${icon("minus")}</button><b>${this._targets?.get(`${d.entity} target`) ?? target.now}°</b>
@@ -1204,6 +1222,9 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .pin { min-width: 40px; height: 40px; display: grid; place-items: center; }
     .pin span { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: color-mix(in srgb, var(--h3-card) 86%, var(--h3-ink)); color: var(--h3-ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); }
     .pin svg { width: 18px; height: 18px; fill: currentColor; }
+    .pin.light svg { width: 21px; height: 21px; }
+    .spin { color: var(--h3-soft); }
+    .spin.on { color: var(--cr-advisory); }
     .pin b { font-size: 13px; font-weight: 600; padding-inline-end: 3px; }
     .pin b:empty { display: none; }
     .pin.light.on span { background: var(--glow, var(--h3-lit)); color: #2a2110; }
@@ -1226,10 +1247,11 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .sign[hidden] { display: none; }
     .sign[data-side="right"]::after { content: " \\2192"; }
     .sign[data-side="left"]::before { content: "\\2190 "; }
-    .fixture { position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--h3-pale, #c9cdd0); background: rgb(0 0 0 / 0.3); pointer-events: auto; }
+    .fixture { position: absolute; left: 0; top: 0; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--h3-pale, #c9cdd0); color: var(--h3-pale, #c9cdd0); background: rgb(0 0 0 / 0.45); pointer-events: auto; }
+    .fixture svg { width: 14px; height: 14px; fill: currentColor; }
     button.fixture { padding: 0; }
-    button.fixture::after { content: ""; position: absolute; inset: -12px; } /* easier to hit than it looks */
-    .fixture.on { background: var(--h3-lit); }
+    button.fixture::after { content: ""; position: absolute; inset: -10px; } /* easier to hit than it looks */
+    .fixture.on { background: var(--h3-lit); color: #2a2110; }
     .fixture[hidden] { display: none; }
     .chip.quiet { font-size: 0; }
     .chip.quiet::before { width: 12px; height: 12px; }

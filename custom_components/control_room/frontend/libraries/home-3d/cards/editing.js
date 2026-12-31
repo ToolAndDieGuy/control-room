@@ -14,7 +14,8 @@ const KIND_NAMES = {
   light: "Light", lock: "Lock", door: "Door", window: "Window", garage: "Garage door", climate: "Thermostat", temperature: "Temperature", motion: "Motion", leak: "Leak sensor", smoke: "Smoke alarm",
   camera: "Camera", machine: "Equipment that runs", media: "Speaker or TV", fan: "Fan", cover: "Blind or curtain", power: "Power reading", switch: "Switch or plug", sensor: "Anything else",
 };
-const SYMBOLS = ["light", "lamp", "strip", "outdoor", "switch", "power", "fan", "climate", "temperature", "media", "tv", "camera", "lock", "door", "window", "garage", "cover", "motion", "leakOk", "smoke", "machine", "wrench", "timer", "bell", "sensor", "star"];
+const SYMBOLS = ["light", "ceilingLight", "fanLight", "pendant", "chandelier", "recessed", "track", "tube", "sconce", "vanity", "lamp", "floorLamp", "deskLamp", "strip", "string", "tree", "outdoor", "postLamp", "flood", "switch", "power", "fan", "climate", "temperature", "media", "tv", "camera", "lock", "door", "window", "garage", "cover", "motion", "leakOk", "smoke", "machine", "wrench", "timer", "bell", "sensor", "star"];
+const NICE = { light: "Bulb", fanLight: "Ceiling fan with light", recessed: "Recessed light", track: "Track lights", sconce: "Wall light", vanity: "Vanity light", lamp: "Table lamp", strip: "Light strip", string: "String lights", outdoor: "Outdoor wall light", flood: "Floodlight" };
 // What belongs in a picture of the home comes first in the list of entities.
 const FIRST = ["light", "switch", "fan", "climate", "lock", "cover", "media_player", "camera", "vacuum", "humidifier", "binary_sensor", "sensor", "input_boolean", "scene", "script", "button", "number", "select"];
 const HOW_HIGH = { light: 7.5, motion: 7, camera: 8, smoke: 8, leak: 0.3, climate: 5, temperature: 5, lock: 3.5 };
@@ -171,7 +172,7 @@ export const Editing = (Base) =>
 
     /** Everything that can be edited, as the view takes devices: {entity: key, kind, room, level, at}. */
     _things() {
-      const out = this._placed.map((d) => ({ ...d }));
+      const out = this._placed.filter((d) => !d.joined).map((d) => ({ ...d }));
       for (const level of this._raw.plan ? this._plan.levels : [])
         level.fixtures.forEach((f, i) => out.push({ entity: `fixture:${level.id}:${i}`, kind: "light", fixture: f, level: level.id, room: roomAt(level, f.at)?.id ?? null, at: [...f.at, 7.5], layer: "lights" }));
       const spot = (key, item, what) => {
@@ -194,7 +195,7 @@ export const Editing = (Base) =>
       return this._readings.get(t.entity)?.name ?? t.entity;
     }
 
-    _thingIcon = (t) => (t.fixture ? (t.fixture.fan ? "fan" : "lightOff") : t.job ? "wrench" : t.bins ? "bin" : (this._readings.get(t.entity)?.icon ?? "sensor"));
+    _thingIcon = (t) => (t.fixture ? (t.fixture.icon ?? (t.fixture.fan ? "fanLight" : "lightOff")) : t.job ? "wrench" : t.bins ? "bin" : (this._readings.get(t.entity)?.icon ?? "sensor"));
 
     _thingReadings() {
       const all = new Map(this._readings);
@@ -376,6 +377,25 @@ export const Editing = (Base) =>
 
     _removeButton = (t, words) => html`<button type="button" class="link out" .press=${{ tap: () => (this._change(() => this._draft.takeOut(t.entity)), this._select(null)) }}>${icon("trash")}${words}</button>`;
 
+    _symbols(now, take) {
+      return html`<div class="field"><span>Symbol</span><div class="symbols" role="group" aria-label="Symbol">
+        <button type="button" class="auto" aria-pressed=${!now} .press=${{ tap: () => take("") }}>Usual</button>
+        ${SYMBOLS.filter((s) => ICONS[s]).map((s) => html`<button type="button" title=${NICE[s] ?? nice(s)} aria-label=${NICE[s] ?? nice(s)} aria-pressed=${now === s} .press=${{ tap: () => take(s) }}>${icon(s)}</button>`)}</div></div>`;
+    }
+
+    /** A ceiling fan with a light in it: two things in Home Assistant, one symbol here. */
+    _fanFields(t, own) {
+      const join = (light, fan) => {
+        const lamp = this._thing(light);
+        this._change(() => this._draft.join(light, fan, lamp ?? t));
+        this.updateComplete.then(() => this._select(light));
+      };
+      if (domainOf(t.entity) === "fan") return this._field("Light in the same fixture", this._entityButton(null, (id) => join(id, t.entity), { only: (id) => /^(light|switch)\./.test(id) }), "They then share one symbol: a tap switches the light, holding it works both.");
+      if (t.kind !== "light") return nothing;
+      return html`${this._field("Fan in the same fixture", this._entityButton(own.fan, (id) => join(t.entity, id), { only: (id) => /^(fan|switch)\./.test(id) }), "They then share this symbol: a tap switches the light, holding it works both.")}
+        ${own.fan ? html`<button type="button" class="act small" .press=${{ tap: () => this._change(() => this._draft.part(t.entity, t)) }}>Give the fan its own symbol</button>` : nothing}`;
+    }
+
     _deviceForm(t) {
       const key = t.entity;
       const own = this._draft.device(key) ?? {};
@@ -388,9 +408,8 @@ export const Editing = (Base) =>
           ${this._field("Entity", this._entityButton(key, (id) => this._tie(t, id)), "What it shows and switches.")}
           ${this._field("Name", html`<input type="text" .value=${own.name ?? ""} placeholder=${this._nameOf(key)} @change=${(e) => set({ name: e.target.value.trim() })} />`)}
           ${this._field("Shown as", this._choose(own.kind, [{ id: "", name: `${KIND_NAMES[usual]} (usual)` }, ...KINDS.filter((k) => k !== usual).map((id) => ({ id, name: KIND_NAMES[id] ?? id }))], (kind) => set({ kind })), t.kind === "light" ? "A light shines in its room." : "")}
-          <div class="field"><span>Symbol</span><div class="symbols" role="group" aria-label="Symbol">
-            <button type="button" class="auto" aria-pressed=${!own.icon} .press=${{ tap: () => set({ icon: "" }) }}>Usual</button>
-            ${SYMBOLS.filter((s) => ICONS[s]).map((s) => html`<button type="button" title=${nice(s)} aria-label=${nice(s)} aria-pressed=${own.icon === s} .press=${{ tap: () => set({ icon: s }) }}>${icon(s)}</button>`)}</div></div>
+          ${this._symbols(own.icon, (icon) => set({ icon }))}
+          ${this._fanFields(t, own)}
           ${this._field("A tap", this._choose(own.tap ?? (own.confirm ? "ask" : ""), TAPS, (tap) => set({ tap, confirm: "" })), "Holding it always opens its menu.")}
           ${this._placeFields(t)}
           ${moves && openings.length ? this._field("Moves in the picture", this._choose(own.opening, [{ id: "", name: "Nothing" }, ...openings], (opening) => set({ opening }))) : nothing}
@@ -410,6 +429,7 @@ export const Editing = (Base) =>
               ${others > 1 ? html`<button type="button" class="act small" .press=${{ tap: () => this._change(() => this._draft.follow(t.entity, follows, true)) }}>All ${others} on this floor follow it</button>` : nothing}
               <button type="button" class="act small" .press=${{ tap: () => this._change(() => this._draft.follow(t.entity, null)) }}>Untie it</button></div>` : nothing}
           ${this._field("Name", this._text(t.entity, "name", f.item.name, "Light without a switch"))}
+          ${this._symbols(f.item.icon, (icon) => this._change(() => this._draft.set(t.entity, { icon })))}
           ${this._placeFields(t, false)}
         </div>
         ${this._removeButton(t, "Take it out of the picture")}`;

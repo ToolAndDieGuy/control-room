@@ -59,7 +59,12 @@ float texture_(float kind, vec3 p, vec3 n) {
   if (kind < 9.5) return 1.0 - 0.30 * seam(abs(n.x) > 0.3 ? p.z : p.x, 0.9, 0.05);
   if (kind < 10.5) { float row = floor(p.z / 0.55); return 1.0 - 0.26 * seam(p.z, 0.55, 0.03) + 0.24 * (hash(vec2(row, floor((p.x + mod(row, 2.0) * 0.6) / 1.1))) - 0.5); }
   if (kind < 11.5) { float row = floor(p.y / 0.67); return 1.0 - 0.22 * max(seam(p.y, 0.67, 0.03), seam(across + mod(row, 2.0) * 0.67, 1.33, 0.03)) * step(abs(n.y), 0.5) + 0.07 * grit(vec2(across, p.y) * 6.0); }
-  return 1.0 - 0.45 * seam(p.y, 0.17, 0.045) * step(abs(n.y), 0.5);
+  if (kind < 12.5) return 1.0 - 0.45 * seam(p.y, 0.17, 0.045) * step(abs(n.y), 0.5);
+  // poured concrete: the joints and tie holes its forms left, and uneven grey
+  vec2 q = vec2(across, p.y);
+  vec2 tie = (abs(fract(q / 2.0) - 0.5) - vec2(0.0, 0.25)) * 2.0;
+  float hole = (1.0 - smoothstep(0.045, 0.045 + fwidth(across) * 1.5 + 0.01, length(tie))) * clamp(1.5 - fwidth(across) * 14.0, 0.0, 1.0);
+  return 1.0 - 0.13 * max(seam(across, 4.0, 0.03), 0.6 * seam(p.y, 4.0, 0.025)) - 0.35 * hole + 0.20 * grit(q * vec2(0.45, 0.8)) + 0.10 * grit(q * vec2(5.0, 0.7)) + 0.10 * grit(q * 9.0);
 }
 float drift(vec2 p) {
   return 0.5 + 0.25 * (sin(p.x * 0.11 + time * 0.12) + sin(p.y * 0.14 - time * 0.09 + p.x * 0.05)) * (0.7 + 0.3 * sin((p.x + p.y) * 0.21 + time * 0.07));
@@ -397,14 +402,14 @@ export class HomeView {
   setDevices(devices, editing = false) {
     this.devices = devices;
     this.effects.setDevices(devices);
-    const wanted = new Set(devices.map((d) => d.entity));
+    const wanted = new Set(devices.filter((d) => !d.joined).map((d) => d.entity));
     for (const [id, pin] of this.pins)
       if (!wanted.has(id)) {
         pin.remove();
         this.pins.delete(id);
       }
     for (const d of devices) {
-      if (this.pins.has(d.entity)) continue;
+      if (d.joined || this.pins.has(d.entity)) continue; // a fan with a light is on the light's symbol
       const pin = document.createElement("button");
       pin.type = "button";
       pin.className = "pin";
@@ -417,10 +422,11 @@ export class HomeView {
     }
     for (const { mark } of this.fixtures) mark.remove();
     this.fixtures = (editing ? [] : this.levels).flatMap(({ level, group }) =>
-      level.fixtures.map(({ at, name, entity }) => {
+      level.fixtures.map(({ at, name, entity, fan, icon }) => {
         // One that follows an entity works it; the others have nothing to press.
         const mark = document.createElement(entity ? "button" : "span");
         mark.className = "fixture";
+        mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon] ?? ICONS[fan ? "fanLight" : "light"]}"/></svg>`;
         if (entity) {
           mark.type = "button";
           mark.setAttribute("aria-label", name);
@@ -673,12 +679,12 @@ export class HomeView {
       pin.querySelector("b").textContent = value;
       pin.classList.toggle("on", r.on);
       pin.classList.toggle("light", d.kind === "light");
-      pin.classList.toggle("running", Boolean(r.running || (d.kind === "fan" && r.on)));
+      pin.classList.toggle("running", Boolean(r.running || r.fan?.on || (d.kind === "fan" && r.on)));
       pin.classList.toggle("moved", d.kind === "motion" && r.on);
       pin.classList.toggle("missing", r.missing);
       pin.classList.toggle("placing", this.placing);
       pin.classList.toggle("picked", d.entity === this.picked);
-      pin.dataset.work = this.works.get(d.entity)?.level ?? "";
+      pin.dataset.work = (this.works.get(d.entity) ?? this.works.get(d.fan))?.level ?? "";
       pin.dataset.level = r.level;
       const label = `${r.name}: ${this.works.get(d.entity)?.text ?? r.text}`;
       pin.title = label;
@@ -978,10 +984,11 @@ export class HomeView {
     const other = (d) => this.focus.room && !this.placing && d.room !== this.focus.room;
     for (const d of this.devices) {
       const pin = this.pins.get(d.entity);
+      if (!pin) continue;
       const group = this.levels.find((l) => l.level.id === d.level)?.group;
       const r = this.readings.get(d.entity);
       const urgent = r && (r.level === "alarm" || r.level === "warning");
-      if (!group?.visible || other(d) || this.hiddenAway(d.room) || !(near && (inLayer(d, this.layer) || urgent || (this.placing && this.focus.room === d.room)))) {
+      if (!group?.visible || other(d) || this.hiddenAway(d.room) || !(near && (inLayer(d, this.layer) || (d.fan && this.layer === "more") || urgent || (this.placing && this.focus.room === d.room)))) {
         pin.hidden = true;
         continue;
       }

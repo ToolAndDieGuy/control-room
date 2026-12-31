@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.5 (2026-12-31)
+
+The 3D home (card 0.8.0):
+
+- **One symbol for a ceiling fan with a light.** A light can name the fan in the same fixture. A tap switches the light, holding it
+  opens the light and the fan together, and in the list the fan has a button beside the light's switch. The symbol gets a ring while
+  the fan turns. In the editor: "Fan in the same fixture" on the light.
+- **Symbols that look like the light.** Chandelier, ceiling light, pendant, recessed, vanity, table, floor and desk lamp, strip,
+  string lights, tree, outdoor wall light, post lamp, floodlight, tube and more. A light's name picks one; the editor changes it.
+  Lights without a switch have a small symbol instead of a ring, and theirs can be changed too.
+- **Rooms under a roof, and poured concrete.** Floor plans can hold slanted roofs (`shape: slope`), a poured concrete surface
+  (`poured`) and a look for the inside of a floor's walls (`inside`).
+- No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
+
 ## 0.4.4 (2026-12-30)
 
 - **From an alarm to the device in the 3D home.** Open an alarm (hold it), a silent device or a battery on the dashboard and press
