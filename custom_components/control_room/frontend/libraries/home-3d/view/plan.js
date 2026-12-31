@@ -79,7 +79,7 @@ export function readPlan(raw) {
             openings.add(o.id);
           }
           const type = o.type ?? "door";
-          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0 };
+          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0, ...(o.color && { color: String(o.color) }) };
         })
         .sort((a, b) => a.at - b.at);
       for (let i = 1; i < list.length; i++)
@@ -188,6 +188,22 @@ export function spread(room, count) {
     if (spots.length >= count) return Array.from({ length: count }, (_, i) => spots[Math.floor(((i + 0.5) * spots.length) / count)]);
   }
   return Array.from({ length: count }, () => middle(room));
+}
+
+/** The wall nearest to a spot: {at: the spot on its face, n: away from the wall, far: how far off it was, gap: over a door or window}. */
+export function wallNear(level, [x, y]) {
+  let best = null;
+  for (const { from, to, length, t, openings } of level.walls) {
+    const d = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+    const s = Math.max(0, Math.min(length, (x - from[0]) * d[0] + (y - from[1]) * d[1]));
+    const p = [from[0] + d[0] * s, from[1] + d[1] * s];
+    const far = Math.hypot(x - p[0], y - p[1]);
+    if (best && far >= best.far) continue;
+    const side = (x - from[0]) * -d[1] + (y - from[1]) * d[0] < 0 ? -1 : 1;
+    const n = [-d[1] * side, d[0] * side];
+    best = { at: [p[0] + n[0] * (t / 2 + 0.02), p[1] + n[1] * (t / 2 + 0.02)], n, far, gap: openings.some((o) => s > o.at && s < o.at + o.w) };
+  }
+  return best;
 }
 
 /** Where an opening is: its level, middle, direction along the wall, width, and the wall it is in. */

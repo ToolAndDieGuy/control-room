@@ -345,6 +345,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       sun: sunOver(this._plan, this.hass.states["sun.sun"], weather?.cloud ?? 0),
       props: this._chores.filter((c) => c.prop).map((c) => ({ kind: c.prop, room: c.room, at: c.at })),
       still: this.config.effects === false,
+      symbols: this.config.symbols === true,
       colors: { cap: color("--h3-cut", "#777"), leaf: color("--h3-leaf", "#888"), accent: color("--h3-accent", "#03a9f4"), advisory: color("--cr-advisory", "#2196f3"), warning: color("--cr-warning", "#f2b01e"), alarm: color("--cr-alarm", "#e5443b") },
     });
     if (view.angle !== this._angle) view.setAngle(this._angle);
@@ -1225,6 +1226,11 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .pin.light svg { width: 21px; height: 21px; }
     .spin { color: var(--h3-soft); }
     .spin.on { color: var(--cr-advisory); }
+    /* The lamp, lock or door itself is what is pressed (view/models.js): its button stays for the keyboard and for something to say. */
+    .pin.bare { pointer-events: none; }
+    .pin.bare:not([data-say]):not(:focus-visible) span { opacity: 0; }
+    .pin.bare[data-say] { pointer-events: auto; }
+    .pin.bare[data-work="busy"] { pointer-events: none; }
     .pin b { font-size: 13px; font-weight: 600; padding-inline-end: 3px; }
     .pin b:empty { display: none; }
     .pin.light.on span { background: var(--glow, var(--h3-lit)); color: #2a2110; }

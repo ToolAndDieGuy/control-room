@@ -396,6 +396,20 @@ export const Editing = (Base) =>
         ${own.fan ? html`<button type="button" class="act small" .press=${{ tap: () => this._change(() => this._draft.part(t.entity, t)) }}>Give the fan its own symbol</button>` : nothing}`;
     }
 
+    /** Lamps at more places on the same switch: either side of a driveway, a pair over a table. */
+    _alsoFields(t, own, set) {
+      const list = own.also ?? [];
+      const keep = (next) => set({ also: next.length ? next : "" });
+      if (t.kind !== "light") return nothing;
+      return html`<div class="field"><span>Also at</span>
+        ${list.map((at, n) => html`<div class="numbers">${["Right", "Down", "Up"].map((label, i) => html`<label><span>${label}</span><input type="number" step="0.25" .value=${String(at[i] ?? t.at[i])} @change=${(e) => {
+          const v = Number(e.target.value);
+          if (e.target.value !== "" && Number.isFinite(v)) keep(list.map((p, k) => (k === n ? [0, 1, 2].map((j) => (j === i ? v : (p[j] ?? t.at[j]))) : p)));
+        }} /></label>`)}<button type="button" class="tool" aria-label="Take this one away" .press=${{ tap: () => keep(list.filter((_, k) => k !== n)) }}>${icon("trash")}</button></div>`)}
+        <button type="button" class="act small" .press=${{ tap: () => keep([...list, [t.at[0] + 3, t.at[1], t.at[2]]]) }}>Add another on this switch</button>
+        <small>Each lamp works them all.</small></div>`;
+    }
+
     _deviceForm(t) {
       const key = t.entity;
       const own = this._draft.device(key) ?? {};
@@ -412,6 +426,7 @@ export const Editing = (Base) =>
           ${this._fanFields(t, own)}
           ${this._field("A tap", this._choose(own.tap ?? (own.confirm ? "ask" : ""), TAPS, (tap) => set({ tap, confirm: "" })), "Holding it always opens its menu.")}
           ${this._placeFields(t)}
+          ${this._alsoFields(t, own, set)}
           ${moves && openings.length ? this._field("Moves in the picture", this._choose(own.opening, [{ id: "", name: "Nothing" }, ...openings], (opening) => set({ opening }))) : nothing}
           ${t.kind === "light" ? this._field("Its light reaches, in feet", html`<input type="number" min="2" max="80" step="1" .value=${String(own.reach ?? 26)} @change=${(e) => set({ reach: Number(e.target.value) || "" })} />`) : nothing}
         </div>

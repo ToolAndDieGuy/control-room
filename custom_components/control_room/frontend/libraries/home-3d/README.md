@@ -73,6 +73,12 @@ height: 640px      # only in a sections view; a panel view fills the screen
   is taken for a light: a guess to correct with `kind: switch` or `hide`.
 - `north` on the plan is the compass bearing its top points to (0 is north). With it the sun falls through the right windows and
   the rain blows the right way.
+- The things themselves are pressed: lamps, fans, locks, doors and the rest are models in the picture (`view/models.js`), shaped after the
+  light's symbol, on the nearest wall, the floor or under the ceiling. Symbols come while editing, and for a value, a warning or something
+  that doesn't report. `symbols: true` on the card brings them back everywhere.
+- `also: [[x, y, z], ...]` on a light puts more lamps on the same switch, such as one on each side of a driveway. Each works them all.
+- A door with an `id` follows its sensor, lock or opener: it swings, slides or rolls up. One without an `id` (up to 3.3 ft wide) stands open; a
+  tap swings it in the picture only. `color` on an opening is the colour of its door.
 - A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one symbol: a tap switches the
   light, holding it opens both. In the list the fan has a button of its own beside the light's switch.
 - A light's symbol follows its name (chandelier, vanity, string lights, lamp, porch, island and so on); `icon` picks another:

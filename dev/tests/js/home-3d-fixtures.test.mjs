@@ -5,7 +5,8 @@ import { applyRenames } from "../../../custom_components/control_room/frontend/c
 import { lightSymbol, placeDevices, readState } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/devices.js";
 import { Draft } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/draft.js";
 import { ICONS } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/icons.js";
-import { levelQuads, readPlan } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/plan.js";
+import { makeLeaf, makeModel, modelOf, poseLeaf } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/models.js";
+import { levelQuads, readPlan, wallNear } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/plan.js";
 
 const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
 const plan = (more = {}) => readPlan({ units: "ft", levels: [{ id: "l", rooms: [{ id: "r", name: "Room", at: square }], walls: [{ from: [0, 0], to: [10, 0] }], ...more }] });
@@ -53,4 +54,39 @@ test("a slanted roof rises to its open side, and walls have a look inside too", 
   assert.equal(slant.length, 1);
   for (const [, y, z] of slant[0].p) assert.ok(Math.abs(z - (y > 11 ? 0 : 3)) < 0.01, `${y}: ${z}`);
   assert.ok(slant[0].n[1] > 0, "it faces away from the house");
+});
+
+test("every symbol for a light has a model, and other kinds have one of their own", () => {
+  for (const icon of ["light", "ceilingLight", "fanLight", "pendant", "chandelier", "recessed", "track", "tube", "sconce", "vanity", "lamp", "floorLamp", "deskLamp", "strip", "string", "tree", "outdoor", "postLamp", "flood"]) {
+    assert.equal(modelOf({ kind: "light" }, icon), icon);
+    const { solid, mid } = makeModel(icon, true);
+    assert.ok([...solid.geometry.attributes.position.array].every(Number.isFinite) && Number.isFinite(mid), icon);
+    assert.ok([...solid.geometry.attributes.lit.array].some((v) => v === 1), `${icon} has something that shines`);
+  }
+  assert.equal(modelOf({ kind: "light" }, "lightOff"), "light");
+  assert.equal(modelOf({ kind: "lock", opening: "front" }, "unlock"), "lock");
+  assert.equal(modelOf({ kind: "door", opening: "front" }, "door"), null, "the door is in the picture already");
+  assert.equal(modelOf({ kind: "machine" }, "machine"), "meter");
+});
+
+test("a lamp on a wall finds the nearest one, and its side", () => {
+  const near = wallNear(plan().levels[0], [4, 1]);
+  assert.deepEqual(near.n.map((v) => Math.round(v) + 0), [0, 1]);
+  assert.ok(near.at[1] > 0 && near.at[1] < 0.3 && near.far === 1 && !near.gap);
+});
+
+test("more lamps on one switch keep their height when it isn't given", () => {
+  const { placed } = placeDevices(plan(), [{ entity: "light.a", room: "r", at: [2, 2, 6], also: [[8, 2]] }], hass, { auto: false });
+  assert.deepEqual(placed[0].also, [[8, 2, 6]]);
+});
+
+test("a garage door rolls up under the ceiling, a slider opens half its width", () => {
+  const garage = makeLeaf("garage", 16, 3.9, true);
+  poseLeaf(garage, "garage", 1, 1);
+  for (const part of garage.parts) assert.ok(part.position.y > 3.7, "all of it is up");
+  poseLeaf(garage, "garage", 0, 1);
+  assert.ok(garage.parts[0].position.y < 1 && garage.parts.every((p) => p.position.z === 0));
+  const slider = makeLeaf("slider", 6, 3.9, true);
+  poseLeaf(slider, "slider", 1, 1);
+  assert.ok(slider.parts[0].position.x > 2.5 && slider.parts[1].position.x === 3);
 });

@@ -148,7 +148,7 @@ export function placeDevices(plan, listed, hass, { auto = true, hide = [] } = {}
     if (d.at) {
       const level = plan.levels.find((l) => l.id === d.level) ?? hit?.level ?? plan.levels.find((l) => roomAt(l, d.at)) ?? plan.levels[0];
       const room = hit?.room ?? roomAt(level, d.at);
-      placed.push({ ...device, level: level.id, room: room?.id ?? null, at: [d.at[0], d.at[1], d.at[2] ?? HEIGHT[device.kind] ?? 3] });
+      placed.push({ ...device, level: level.id, room: room?.id ?? null, at: [d.at[0], d.at[1], d.at[2] ?? HEIGHT[device.kind] ?? 3], ...(d.also && { also: d.also.map((p) => [p[0], p[1], p[2] ?? d.at[2] ?? HEIGHT[device.kind] ?? 3]) }) });
       continue;
     }
     const target = hit ?? roomForArea(areaOf(d.entity));

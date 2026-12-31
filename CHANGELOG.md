@@ -4,7 +4,14 @@
 
 The 3D home (card 0.8.0):
 
-- **One symbol for a ceiling fan with a light.** A light can name the fan in the same fixture. A tap switches the light, holding it
+- **The things themselves, instead of round symbols.** Lamps, ceiling fans, locks, thermostats and the rest are modelled and stand in
+  the picture as part of the house; tap or hold the lamp, the door or the lock itself. They light up in their own colour, and are
+  drawn a little larger from further away. Symbols still come while editing, and for a value, a warning or something that doesn't
+  report. `symbols: true` on the card brings them back everywhere.
+- **Doors that open and close.** Panelled doors swing, sliding doors slide, garage doors roll up under the ceiling, with handles and
+  locks on them. A door without a sensor opens and closes in the picture only, with a tap. `color` on an opening colours its door.
+- **More than one lamp on a switch.** `also` on a light, or "Add another on this switch" in the editor: each lamp works them all.
+- **One control for a ceiling fan with a light.** A light can name the fan in the same fixture. A tap switches the light, holding it
   opens the light and the fan together, and in the list the fan has a button beside the light's switch. The symbol gets a ring while
   the fan turns. In the editor: "Fan in the same fixture" on the light.
 - **Symbols that look like the light.** Chandelier, ceiling light, pendant, recessed, vanity, table, floor and desk lamp, strip,

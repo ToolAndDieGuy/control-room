@@ -2,7 +2,8 @@
 // It knows nothing about Home Assistant: the card hands it the plan, the devices and their readings, and listens for
 // taps and holds (each button says what they do in its `press`; see press.js).
 import * as THREE from "../vendor/three.js";
-import { SURFACES, bounds, inside, levelBounds, levelQuads, levelShade, middle, roomAt } from "./plan.js";
+import { SURFACES, bounds, inside, levelBounds, levelQuads, levelShade, middle, roomAt, wallNear } from "./plan.js";
+import { makeLeaf, makeModel, modelOf, poseLeaf } from "./models.js";
 import { ICONS } from "./icons.js";
 import { Effects } from "./effects.js";
 import { Moves } from "./moves.js";
@@ -139,6 +140,7 @@ export class HomeView {
     this.signs = new Map();
     this.fixtures = [];
     this.beacons = new Map();
+    this.models = new Map(); // what stands for each device in the picture: key -> {entity, type, object, ...}
     this.effects = new Effects();
     this.sky = { value: new THREE.Vector3() };
     this.flash = { value: 0 };
@@ -198,13 +200,23 @@ export class HomeView {
       }, 500);
     });
     this.canvas.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "mouse" && !e.buttons) {
+        const [x, y] = [e.clientX, e.clientY];
+        this.looking ??= requestAnimationFrame(() => {
+          this.looking = null;
+          if (!this.gone && this.levels) this.point(this.thingAt(...this.over));
+        });
+        this.over = [x, y];
+      }
       if (this.press && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 6) cancel();
     });
+    this.canvas.addEventListener("pointerleave", () => this.levels && this.colors.accent && this.point(null));
     for (const type of ["pointerup", "pointercancel"]) this.canvas.addEventListener(type, cancel);
     this.canvas.addEventListener("click", (e) => {
       if (!this.press || this.press.held || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 6) return;
       const thing = this.thingAt(e.clientX, e.clientY);
       if (thing) return this.on.pin(thing, spot(e.clientX, e.clientY));
+      if (this.swingAt(e.clientX, e.clientY)) return;
       this.on.room(this.floorAt(e.clientX, e.clientY)?.room.id ?? null);
     });
   }
@@ -287,6 +299,7 @@ export class HomeView {
       return entry;
     });
     this.leaves = new Map();
+    this.models.clear();
     this.panes(plan);
     this.effects.setPlan(this.levels);
     this.props = [];
@@ -374,26 +387,130 @@ export class HomeView {
     return this.mesh(quads, material);
   }
 
-  /** Door leaves, window panes and garage doors: the parts that move or change colour. */
+  /** Doors, sliders, windows and garage doors. A door without an id says nothing about itself: it stands open, and a tap
+   *  swings it in the picture only. A wide opening without an id is an open passage. */
   panes(plan) {
     for (const entry of this.levels)
       for (const wall of entry.level.walls)
         for (const o of wall.openings) {
-          if (o.type === "door" && !o.id) continue; // an open doorway
+          const free = o.type === "door" && !o.id;
+          if (free && (o.w < 1.2 || o.w > 3.3)) continue;
           const d = [(wall.to[0] - wall.from[0]) / wall.length, (wall.to[1] - wall.from[1]) / wall.length];
-          const top = Math.min(plan.cut, entry.level.height) - 0.05;
-          const h = top - o.sill;
+          const h = Math.min(plan.cut, entry.level.height) - 0.05 - o.sill;
           if (h <= 0) continue;
-          const glass = o.type === "window";
-          const g = new THREE.BoxGeometry(o.w, h, glass ? 0.08 : 0.2);
-          g.translate(o.w / 2, h / 2, 0); // hinged on its near edge
-          const m = new THREE.MeshBasicMaterial({ transparent: true, opacity: glass ? 0.28 : 1, depthWrite: !glass });
-          const leaf = new THREE.Mesh(g, m);
+          const mid = [wall.from[0] + d[0] * (o.at + o.w / 2), wall.from[1] + d[1] * (o.at + o.w / 2)];
+          const beside = [1, -1].map((k) => roomAt(entry.level, [mid[0] - d[1] * k, mid[1] + d[0] * k]));
+          const [a, b] = beside.map((r) => (!r || r.outdoor ? 0 : this.size(r))); // it opens into the larger room, never outwards
+          const made = makeLeaf(o.type, o.w, h, !a || !b, o.color);
+          const leaf = made.object;
           leaf.position.set(wall.from[0] + d[0] * o.at, o.sill, wall.from[1] + d[1] * o.at);
           leaf.rotation.y = -Math.atan2(d[1], d[0]);
-          entry.group.add(leaf);
-          this.leaves.set(o.id ?? Symbol("pane"), { leaf, type: o.type, turn: leaf.rotation.y, open: 0, level: "normal" });
+          const away = beside.some((r) => r?.away) && !beside.some((r) => r && !r.away);
+          (away ? entry.away : entry.group).add(leaf);
+          const l = { leaf, made, type: o.type, side: a >= b ? 1 : -1, open: free ? 1 : 0, want: free ? 1 : undefined, free, entry, rooms: beside.map((r) => r?.id), level: "normal" };
+          this.swing(l);
+          this.leaves.set(o.id ?? Symbol("pane"), l);
         }
+  }
+
+  size(room) {
+    const b = bounds(room.at);
+    return (b.x1 - b.x0) * (b.y1 - b.y0);
+  }
+
+  // ---- the things themselves ----
+
+  /** Every device and light as a model in the picture, made again only when what it is or where it stands changes. */
+  furnish() {
+    const wanted = new Map();
+    const want = (key, entity, room, level, type, at, more = {}) => wanted.set(key, { entity, room, level, type, at, sig: `${type}|${at}|${level}|${more.opening ?? ""}`, ...more });
+    if (!this.symbols) {
+      for (const d of this.devices) {
+        const r = this.readings.get(d.entity);
+        const type = r && !d.joined && !d.job && !d.bins && modelOf(d, r.icon);
+        if (!type) continue;
+        const shown = ["light", "lock", "climate", "cover", "camera"].includes(d.kind) || inLayer(d, this.layer) || (d.fan && this.layer === "more") || ["warning", "alarm"].includes(r.level) || this.placing;
+        [d.at, ...(d.also ?? [])].forEach((at, i) => want(`${d.entity}#${i}`, d.entity, d.room, d.level, type, at, { opening: d.opening, shown, light: d.kind === "light" }));
+      }
+      if (!this.placing)
+        for (const { level } of this.levels)
+          level.fixtures.forEach((f, i) => want(`fixture:${level.id}:${i}`, f.entity ?? null, roomAt(level, f.at)?.id ?? null, level.id, modelOf({ kind: "light" }, f.icon ?? (f.fan ? "fanLight" : "light")), [...f.at, 7.5], { shown: true, light: true, name: f.name }));
+    }
+    for (const [key, m] of this.models)
+      if (wanted.get(key)?.sig !== m.sig) {
+        this.effects.drop(m.object);
+        this.models.delete(key);
+      }
+    for (const [key, w] of wanted) {
+      let m = this.models.get(key);
+      if (!m) {
+        m = makeModel(w.type, w.light);
+        this.models.set(key, m);
+        Object.assign(m, w);
+        this.stand(m);
+      } else Object.assign(m, w);
+      m.object.visible = w.shown;
+      const r = w.entity && this.readings.get(w.entity);
+      const alert = r && (r.level === "alarm" || r.level === "warning" || r.level === "advisory") ? this.colors[r.level] : null;
+      const on = Boolean(r && (w.light ? r.on : r.running || r.on || alert || w.type === "climate"));
+      const u = m.solid.material.uniforms;
+      u.day.value = this.day;
+      u.power.value = on ? 0.35 + 0.65 * (w.light ? (r.brightness ?? 1) : 1) : 0;
+      if (w.light && r?.color) u.glow.value.setRGB(...r.color, "srgb");
+      else u.glow.value.set(alert ?? this.colors.accent);
+      if (m.halo) {
+        m.halo.material.uniforms.glow.value.copy(u.glow.value);
+        m.halo.material.uniforms.power.value = u.power.value;
+        m.halo.visible = on;
+      }
+      this.tinge(m);
+    }
+  }
+
+  /** Under the pointer, or chosen in the list: it lights up a little. */
+  tinge(m) {
+    const u = m.solid.material.uniforms;
+    u.tint.value.set(this.colors.accent);
+    u.tintBy.value = m.entity && m.entity === this.hot ? 0.35 : m.entity && m.entity === this.picked ? 0.45 : 0;
+  }
+
+  /** Puts a model where it belongs: on the nearest wall, on its door, on the floor or under the ceiling. */
+  stand(m) {
+    const entry = this.levels.find((l) => l.level.id === m.level);
+    if (!entry) return;
+    const door = m.on === "door" && this.leaves.get(m.opening);
+    if (door) {
+      m.object.position.set(door.type === "slider" ? 0.1 : door.made.w - 0.26, 3.45, 0);
+      return void (door.type === "door" || door.type === "slider" ? door.made.parts[0] : door.leaf).add(m.object);
+    }
+    const [x, y, z] = m.at;
+    const room = this.rooms.get(m.room)?.room;
+    let [px, py, pz] = [x, y, Math.min(z, 3.1)];
+    if (m.on === "hang") pz = m.type === "fanLight" ? Math.min(z, 5.2) : Math.min(z, 4.9);
+    if (m.on === "floor") pz = room?.outdoor ? -0.05 : 0;
+    m.object.rotation.y = 0;
+    if (m.on === "wall" || m.on === "door") {
+      const wall = wallNear(entry.level, [x, y]);
+      if (wall) {
+        m.object.rotation.y = Math.atan2(wall.n[0], wall.n[1]);
+        const near = wall.far < 3 || (m.on === "wall" && room && !room.outdoor); // indoors nothing hangs in mid-air
+        if (near) [px, py] = wall.at;
+        if (wall.gap && near) pz = Math.min(z, this.plan.cut + 0.35);
+      }
+    }
+    m.object.position.set(px, pz, py);
+    (room?.away ? entry.away : entry.group).add(m.object);
+  }
+
+  /** Small things are drawn larger from further away, so they can still be seen and pressed. */
+  enlarge(perFoot) {
+    for (const m of this.models.values()) m.object.scale.setScalar(Math.max(1, Math.min(m.on === "floor" ? 1.45 : 2.3, 13 / (perFoot * m.size)))); // what stands on the floor would soon fill the room
+  }
+
+  middleOf(m) {
+    m.object.updateWorldMatrix(true, false);
+    const p = m.object.localToWorld(new THREE.Vector3(0, m.mid, 0)).project(this.camera);
+    return { x: ((p.x + 1) / 2) * this.width, y: ((1 - p.y) / 2) * this.height, seen: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 };
   }
 
   // ---- state ----
@@ -460,11 +577,11 @@ export class HomeView {
   }
 
   /** `readings`: entity -> reading. `tints`: room id -> {color, by} for the climate layer. */
-  update({ readings, day, layer, focus, placing, tints, colors, alarms = [], service = new Map(), weather = null, sun = null, props = [], still = false, works = new Map(), picked = null }) {
+  update({ readings, day, layer, focus, placing, tints, colors, alarms = [], service = new Map(), weather = null, sun = null, props = [], still = false, works = new Map(), picked = null, symbols = false }) {
     const moved = focus.level !== this.focus.level || focus.room !== this.focus.room;
     this.still = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     day *= 1 - 0.3 * (weather?.cloud ?? 0);
-    Object.assign(this, { readings, day, layer, focus, placing, colors, works, picked });
+    Object.assign(this, { readings, day, layer, focus, placing, colors, works, picked, symbols });
     this.effects.update({ readings, day, colors, weather, still: this.still });
     this.sky.value.set(weather?.cloud ?? 0, weather?.fog ?? 0, weather?.snow ? 1 : 0);
     this.setAlarms(alarms, service);
@@ -477,7 +594,7 @@ export class HomeView {
       if (d.kind !== "light" || !r?.on) continue;
       const room = this.rooms.get(d.room)?.room;
       const key = !room || (room.outdoor && !room.away) ? `outside:${d.level}` : d.room;
-      lit.set(key, [...(lit.get(key) ?? []), { d, r }]);
+      lit.set(key, [...(lit.get(key) ?? []), ...[d.at, ...(d.also ?? [])].map((at) => ({ d: { at, reach: d.reach }, r }))]);
     }
     // Fixtures wired to a switch shine with it.
     for (const { level } of this.levels)
@@ -539,17 +656,24 @@ export class HomeView {
     }
     for (const [id, l] of this.leaves) {
       const r = state.get(id);
-      l.want = r?.on ? (r.position ?? 1) : 0;
-      if (this.still || !l.known) l.open = l.want; // the first time it's simply as it is
-      l.known = Boolean(r) || l.known;
-      this.swing(l);
-      l.leaf.material.color.set(r?.on ? colors.advisory : l.type === "window" ? "#b9d4e2" : colors.leaf);
-      if (l.type === "window") l.leaf.material.opacity = r?.on ? 0.75 : 0.28;
+      if (!l.free) {
+        l.want = r?.on ? (r.position ?? 1) : 0;
+        if (this.still || !l.known) l.open = l.want; // the first time it's simply as it is
+        l.known = Boolean(r) || l.known;
+        this.swing(l);
+      }
+      const say = r?.on && (this.layer === "security" || l.type === "window"); // open: in the Security view it also says so
+      for (const m of l.made.materials) {
+        m.uniforms.day.value = day;
+        m.uniforms.tint.value.set(colors.advisory);
+        m.uniforms.tintBy.value = say ? 0.35 : 0;
+      }
     }
     for (const entry of this.levels) {
       entry.group.visible = !focus.level || focus.level === entry.level.id;
       entry.away.visible = focus.level === entry.level.id || this.rooms.get(focus.room)?.level === entry;
     }
+    this.furnish();
     this.dress();
     if (moved) this.fit(true);
     this.draw();
@@ -612,12 +736,7 @@ export class HomeView {
   }
 
   swing(l) {
-    if (l.type === "door") l.leaf.rotation.y = l.turn + l.open * 1.25;
-    if (l.type === "slider") l.leaf.scale.x = 1 - l.open / 2; // one half slides behind the other
-    if (l.type === "garage") {
-      l.leaf.scale.y = Math.max(0.04, 1 - l.open);
-      l.leaf.position.y = l.open * (this.plan.cut - 0.2);
-    }
+    poseLeaf(l.made, l.type, l.open, l.side);
   }
 
   /** One marker a room for what's wrong in it: the worst one's name, and how many there are. */
@@ -686,6 +805,11 @@ export class HomeView {
       pin.classList.toggle("picked", d.entity === this.picked);
       pin.dataset.work = (this.works.get(d.entity) ?? this.works.get(d.fan))?.level ?? "";
       pin.dataset.level = r.level;
+      // With the thing itself in the picture its symbol only comes for something to say: a value, a warning, a wait.
+      const bare = !this.symbols && !this.placing;
+      pin.classList.toggle("bare", bare);
+      const say = value || r.missing || r.level === "warning" || r.level === "alarm" || pin.dataset.work;
+      pin.toggleAttribute("data-say", Boolean(bare && say));
       const label = `${r.name}: ${this.works.get(d.entity)?.text ?? r.text}`;
       pin.title = label;
       pin.setAttribute("aria-label", label);
@@ -954,8 +1078,8 @@ export class HomeView {
       this.flash.value = this.effects.flash;
     }
     if (busy && !this.away && !this.gone) this.next();
+    if (looked) this.placePins(); // before drawing: it also sizes the models
     this.renderer.render(this.scene, this.camera);
-    if (looked) this.placePins();
   }
 
   /** Whether a room across the yard is left out of the picture, as it is when all levels are shown. */
@@ -979,6 +1103,7 @@ export class HomeView {
       el.hidden = !s.seen;
       if (s.seen) el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -50%)`;
     };
+    this.enlarge(perFoot);
     const spots = [];
     // In a room only its own devices, so nothing next door is pressed by mistake.
     const other = (d) => this.focus.room && !this.placing && d.room !== this.focus.room;
@@ -992,14 +1117,16 @@ export class HomeView {
         pin.hidden = true;
         continue;
       }
-      const s = this.toScreen([d.at[0], d.at[1], Math.min(d.at[2], this.plan.cut)], group);
-      if (s.seen) spots.push({ pin, s, x: s.x, y: s.y, half: (pin.textContent ? 24 : 15) });
+      const model = !this.placing && this.models.get(`${d.entity}#0`);
+      const s = model ? this.middleOf(model) : this.toScreen([d.at[0], d.at[1], d.opening && !this.placing && !this.symbols ? 2 : Math.min(d.at[2], this.plan.cut)], group); // a door is pressed in its middle
+      if (s.seen && pin.classList.contains("bare") && !pin.hasAttribute("data-say")) put(pin, s);
+      else if (s.seen) spots.push({ pin, s, x: s.x, y: s.y, half: (pin.textContent ? 24 : 15) });
       else pin.hidden = true;
     }
     if (!this.placing) apart(spots);
     for (const { pin, s } of spots) put(pin, s);
     for (const { mark, at, group, room } of this.fixtures) {
-      if (near && group.visible && this.layer === "lights" && !(this.focus.room && room !== this.focus.room)) put(mark, this.toScreen([...at, this.plan.cut], group));
+      if (this.symbols && near && group.visible && this.layer === "lights" && !(this.focus.room && room !== this.focus.room)) put(mark, this.toScreen([...at, this.plan.cut], group));
       else mark.hidden = true;
     }
     for (const [id, chip] of this.chips) {
@@ -1048,26 +1175,72 @@ export class HomeView {
     return ray;
   }
 
-  /** The device whose door, blades or machine is under the finger. Only close up: from far away they are too small to mean. */
+  /** The device under the finger: its model, the nearest one a finger's width away, its door or its blades. Only close
+   *  up: from far away they are too small to mean. */
   thingAt(clientX, clientY) {
     if (!this.near || this.placing) return null;
-    const seen = (o) => !o || (o.visible && seen(o.parent));
+    const mine = ({ room, opening }) => !this.focus.room || room === this.focus.room || Boolean(this.leaves.get(opening)?.rooms.includes(this.focus.room)); // a door is of both its rooms
+    const ray = this.rayAt(clientX, clientY);
+    const nearest = (things) => {
+      let best = null;
+      for (const [object, entity] of things) {
+        const hit = this.seen(object) && ray.intersectObject(object, true)[0];
+        if (hit && (!best || hit.distance < best.distance)) best = { entity, distance: hit.distance };
+      }
+      return best?.entity ?? null;
+    };
+    const models = [...this.models.values()].filter((m) => m.entity && mine(m) && this.seen(m.object));
+    const direct = nearest(models.map((m) => [m.solid, m.entity]));
+    if (direct) return direct;
+    const box = this.canvas.getBoundingClientRect();
+    let best = null;
+    for (const m of models) {
+      const s = this.middleOf(m);
+      const far = Math.hypot(s.x + box.left - clientX, s.y + box.top - clientY);
+      if (s.seen && far < 20 && (!best || far < best.far)) best = { far, entity: m.entity };
+    }
+    if (best) return best.entity;
     const things = [];
     for (const d of this.devices) {
-      if (this.focus.room && d.room !== this.focus.room) continue;
+      if (!mine(d)) continue;
       const leaf = d.opening && d.kind !== "lock" && this.leaves.get(d.opening)?.leaf;
       if (leaf) things.push([leaf, d.entity]);
       const fan = this.effects.fans.get(d.entity)?.object;
       if (fan) things.push([fan, d.entity]);
     }
+    return nearest(things);
+  }
+
+  seen(o) {
+    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  }
+
+  /** A door that isn't tied to anything opens and closes in the picture only. */
+  swingAt(clientX, clientY) {
+    if (!this.near || this.placing) return false;
     const ray = this.rayAt(clientX, clientY);
     let best = null;
-    for (const [object, entity] of things) {
-      if (!seen(object)) continue;
-      const hit = ray.intersectObject(object, true)[0];
-      if (hit && (!best || hit.distance < best.distance)) best = { entity, distance: hit.distance };
+    for (const l of this.leaves.values()) {
+      const hit = l.free && this.seen(l.leaf) && ray.intersectObject(l.leaf, true)[0];
+      if (hit && (!best || hit.distance < best.distance)) best = { l, distance: hit.distance };
     }
-    return best?.entity ?? null;
+    if (!best) return false;
+    const { l } = best;
+    l.want = l.want ? 0 : 1;
+    if (this.still) this.swing(Object.assign(l, { open: l.want }));
+    this.draw();
+    return true;
+  }
+
+  point(entity) {
+    if (entity === this.hot) return;
+    this.hot = entity;
+    const r = entity && this.readings.get(entity);
+    this.canvas.style.cursor = entity ? "pointer" : "";
+    this.canvas.title = r ? `${r.name}: ${r.text}` : "";
+    for (const m of this.models.values()) this.tinge(m);
+    this.draw();
   }
 
   floorAt(clientX, clientY, only) {
@@ -1106,6 +1279,8 @@ export class HomeView {
       last = hit;
       device.at = [round(hit.at[0]), round(hit.at[1]), device.at[2]];
       device.room = hit.room.id;
+      const model = this.models.get(`${entity}#0`);
+      if (model) this.stand(Object.assign(model, { at: device.at, room: device.room, level: device.level }));
       this.draw();
     };
     const end = () => {

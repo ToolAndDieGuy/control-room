@@ -2,6 +2,7 @@
 // out by the graphics card from one clock, so a frame costs next to nothing here. Nothing is drawn while nothing moves.
 import * as THREE from "../vendor/three.js";
 import { bounds, inside } from "./plan.js";
+import { fanBlades } from "./models.js";
 
 const FALL_FROM = 13; // feet
 const DROPS = 900;
@@ -18,21 +19,6 @@ function ring(inner, outer, parts = 40) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
   return g;
-}
-
-function blades(radius, count, color) {
-  const group = new THREE.Group();
-  const material = new THREE.MeshBasicMaterial({ color });
-  for (let i = 0; i < count; i++) {
-    const g = new THREE.BoxGeometry(radius * 0.86, 0.06, radius * 0.2);
-    g.translate(radius * 0.57, 0, 0);
-    const blade = new THREE.Mesh(g, material);
-    blade.rotation.y = (i / count) * Math.PI * 2;
-    group.add(blade);
-  }
-  group.add(new THREE.Mesh(new THREE.BoxGeometry(radius * 0.26, 0.22, radius * 0.26), material));
-  group.userData.material = material;
-  return group;
 }
 
 const FALL_VERT = (snow) => `
@@ -100,7 +86,7 @@ export class Effects {
     for (const { level, group } of this.levels)
       for (const { at, fan } of level.fixtures) {
         if (!fan) continue; // a ceiling fan with an ordinary switch: it is there, but whether it turns nobody knows
-        const object = blades(2.1, 5, "#888");
+        const object = fanBlades(2.1, 5);
         object.position.set(at[0], 5.2, at[1]);
         group.add(object);
         this.fans.set(`fixture ${at}`, { object, speed: 0 });
@@ -110,7 +96,7 @@ export class Effects {
       if (!entry) continue;
       const parent = entry.level.rooms.find((r) => r.id === d.room)?.away ? entry.away : entry.group;
       if (d.kind === "fan") {
-        const object = blades(2.1, 5, "#888");
+        const object = fanBlades(2.1, 5);
         object.position.set(d.at[0], Math.min(d.at[2] ?? 7, 5.2), d.at[1]);
         parent.add(object);
         this.fans.set(d.entity, { object, speed: 0 });
@@ -124,7 +110,7 @@ export class Effects {
         let fan = null;
         if (d.blades) {
           const [x, y, z, r = 1] = d.blades;
-          fan = blades(r, 4, "#888");
+          fan = fanBlades(r, 4, true);
           fan.position.set(x - d.at[0], z - 0.16, y - d.at[1]);
           object.add(fan);
         }
@@ -145,17 +131,16 @@ export class Effects {
   update({ readings, day, colors, weather, still }) {
     this.still = still;
     this.weather = weather;
-    const leaf = new THREE.Color(colors.leaf).multiplyScalar(0.55 + 0.45 * day);
     for (const [id, fan] of this.fans) {
       const r = readings.get(id);
       fan.speed = r?.on ? (r.backwards ? -1 : 1) * (0.35 + 1.1 * r.speed) : 0;
-      fan.object.userData.material.color.copy(leaf);
+      fan.object.userData.material.uniforms.day.value = day;
     }
     for (const [id, m] of this.machines) {
       m.running = Boolean(readings.get(id)?.running);
       m.material.color.set(colors.advisory);
       m.wave.visible = m.running;
-      if (m.fan) m.fan.userData.material.color.copy(leaf);
+      if (m.fan) m.fan.userData.material.uniforms.day.value = day;
     }
     this.wind.value.set(...(weather?.wind ?? [0, 0]));
     for (const area of this.falls) {
