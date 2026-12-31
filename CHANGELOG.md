@@ -19,6 +19,8 @@ The 3D home (card 0.8.0):
   Lights without a switch have a small symbol instead of a ring, and theirs can be changed too.
 - **Rooms under a roof, and poured concrete.** Floor plans can hold slanted roofs (`shape: slope`), a poured concrete surface
   (`poured`) and a look for the inside of a floor's walls (`inside`).
+  An upper floor can stand among the real roofs around it instead of on flat ground (`ground: false`), and `doors: {color}` colours
+  all hinged doors.
 - No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
 
 ## 0.4.4 (2026-12-30)

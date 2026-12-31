@@ -78,7 +78,10 @@ height: 640px      # only in a sections view; a panel view fills the screen
   that doesn't report. `symbols: true` on the card brings them back everywhere.
 - `also: [[x, y, z], ...]` on a light puts more lamps on the same switch, such as one on each side of a driveway. Each works them all.
 - A door with an `id` follows its sensor, lock or opener: it swings, slides or rolls up. One without an `id` (up to 3.3 ft wide) stands open; a
-  tap swings it in the picture only. `color` on an opening is the colour of its door.
+  tap swings it in the picture only. `color` on an opening is the colour of its door, and `doors: {color}` on the
+  plan that of all hinged ones.
+- `ground: false` on an upper floor leaves out the flat ground, so it can stand among the roofs of the floor below: `roof` (with
+  `ends: {color, surface}` for its gables) and `slope` furniture, which may start below the floor (a negative `z`).
 - A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one symbol: a tap switches the
   light, holding it opens both. In the list the fan has a button of its own beside the light's switch.
 - A light's symbol follows its name (chandelier, vanity, string lights, lamp, porch, island and so on); `icon` picks another:

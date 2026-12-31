@@ -58,7 +58,7 @@ float texture_(float kind, vec3 p, vec3 n) {
   if (kind < 7.5) return 1.0 - 0.26 * seam(across, 0.8, 0.05);
   if (kind < 8.5) { float row = floor(p.y / 0.25); float off = mod(row, 2.0) * 0.35; return 1.0 - 0.26 * max(seam(p.y, 0.25, 0.022), seam(across + off, 0.7, 0.022)) * step(abs(n.y), 0.5) + 0.22 * (hash(vec2(row, floor((across + off) / 0.7))) - 0.5) * step(abs(n.y), 0.5); }
   if (kind < 9.5) return 1.0 - 0.30 * seam(abs(n.x) > 0.3 ? p.z : p.x, 0.9, 0.05);
-  if (kind < 10.5) { float row = floor(p.z / 0.55); return 1.0 - 0.26 * seam(p.z, 0.55, 0.03) + 0.24 * (hash(vec2(row, floor((p.x + mod(row, 2.0) * 0.6) / 1.1))) - 0.5); }
+  if (kind < 10.5) { vec2 r = abs(n.x) > abs(n.z) ? p.zx : p.xz;  float row = floor(r.y / 0.55); return 1.0 - 0.26 * seam(r.y, 0.55, 0.03) + 0.24 * (hash(vec2(row, floor((r.x + mod(row, 2.0) * 0.6) / 1.1))) - 0.5); }
   if (kind < 11.5) { float row = floor(p.y / 0.67); return 1.0 - 0.22 * max(seam(p.y, 0.67, 0.03), seam(across + mod(row, 2.0) * 0.67, 1.33, 0.03)) * step(abs(n.y), 0.5) + 0.07 * grit(vec2(across, p.y) * 6.0); }
   if (kind < 12.5) return 1.0 - 0.45 * seam(p.y, 0.17, 0.045) * step(abs(n.y), 0.5);
   // poured concrete: the joints and tie holes its forms left, and uneven grey
@@ -271,7 +271,7 @@ export class HomeView {
         entry.pads.push({ pad, room });
         parent.add(this.mesh([{ p: [[c.x0 - m, c.y0 - m, -0.15], [c.x1 + m, c.y0 - m, -0.15], [c.x1 + m, c.y1 + m, -0.15], [c.x0 - m, c.y1 + m, -0.15]], n: [0, 0, 1], color: level.ground?.color ?? "#7d8184", grain: SURFACES[level.ground?.surface] ?? 0 }], pad));
       };
-      ground(b, group);
+      if (level.ground !== false) ground(b, group); // an upper floor can stand on the roofs around it instead
       entry.away = new THREE.Group(); // rooms across the yard: drawn only when their level is looked at on its own
       group.add(entry.away);
 
@@ -401,7 +401,7 @@ export class HomeView {
           const mid = [wall.from[0] + d[0] * (o.at + o.w / 2), wall.from[1] + d[1] * (o.at + o.w / 2)];
           const beside = [1, -1].map((k) => roomAt(entry.level, [mid[0] - d[1] * k, mid[1] + d[0] * k]));
           const [a, b] = beside.map((r) => (!r || r.outdoor ? 0 : this.size(r))); // it opens into the larger room, never outwards
-          const made = makeLeaf(o.type, o.w, h, !a || !b, o.color);
+          const made = makeLeaf(o.type, o.w, h, !a || !b, o.color ?? (o.type === "door" ? plan.doors?.color : undefined));
           const leaf = made.object;
           leaf.position.set(wall.from[0] + d[0] * o.at, o.sill, wall.from[1] + d[1] * o.at);
           leaf.rotation.y = -Math.atan2(d[1], d[0]);
@@ -932,7 +932,7 @@ export class HomeView {
     this.arrange(angle?.turn ?? 0);
     for (const entry of this.levels) {
       if (!entry.group.visible || (room && room.level !== entry)) continue;
-      const b = entry.b;
+      const b = this.focus.level && this.width < 700 ? bounds(entry.level.rooms.filter((r) => !r.away).flatMap((r) => r.at)) : entry.b; // on a phone the rooms, not the roofs around them
       const m = room ? 3 : 0;
       const list = room ? room.room.at : [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
       for (const [x, y] of list) {

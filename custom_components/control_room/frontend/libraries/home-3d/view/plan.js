@@ -88,7 +88,7 @@ export function readPlan(raw) {
     });
     const furniture = (level.furniture ?? []).map((f, i) => {
       const where = `${lname}, furniture ${i + 1}`;
-      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.surface && { surface: surface(f.surface, where) }) };
+      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.shape === "roof" && f.ends && { ends: f.ends }), ...(f.surface && { surface: surface(f.surface, where) }) };
     });
     const fixtures = (level.fixtures ?? []).map((f, i) => ({ at: pair(f.at, `${lname}, fixture ${i + 1}`), name: f.name ?? "Light without a switch", entity: f.entity ?? level.fixtures_entity ?? null, ...(f.fan && { fan: true }), ...(f.icon && { icon: String(f.icon) }) }));
     const stairs = (level.stairs ?? []).map((s, i) => {
@@ -99,7 +99,7 @@ export function readPlan(raw) {
       id: level.id ?? `level_${li}`,
       name: lname,
       height: level.height === undefined ? 8 : num(level.height, lname),
-      ground: level.ground ?? null, // what lies around it: {color, surface}
+      ground: level.ground ?? null, // what lies around it: {color, surface}; false for nothing, over the roofs of the floor below
       siding: level.siding ?? null, // the outside of its walls: {color, surface}
       inside: level.inside ?? null, // and their inside
       rooms,
@@ -110,7 +110,7 @@ export function readPlan(raw) {
     };
   });
   if (raw.north !== undefined && !Number.isFinite(raw.north)) throw new Error("plan: north must be the compass bearing, in degrees, that the top of the plan points to");
-  return { standIn: Boolean(raw.standIn), north: raw.north ?? null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
+  return { standIn: Boolean(raw.standIn), north: raw.north ?? null, doors: raw.doors ?? null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
 }
 const toFeetDefault = (feet, unit) => feet / FEET[unit];
 
@@ -133,7 +133,8 @@ export function bounds(points) {
 /** The ground a level is drawn on. Rooms marked `away`, such as a shed across the yard, have their own. */
 export const levelBounds = (level) => {
   const near = level.rooms.filter((r) => !r.away);
-  return bounds((near.length ? near : level.rooms).flatMap((r) => r.at));
+  const roofs = level.ground === false ? level.furniture.filter((f) => f.shape === "roof" || f.shape === "slope") : [];
+  return bounds([...(near.length ? near : level.rooms).flatMap((r) => r.at), ...roofs.flatMap(({ at: [x, y], size: [w, d] }) => [[x, y], [x + w, y + d]])]);
 };
 
 /** The room at a point of a level: an indoor one before an outdoor one. */
@@ -338,7 +339,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
     q([[X, y, z0], [X, Y, z0], [X, Y, z1], [X, y, z1]], [1, 0, 0]);
   };
   // A gable roof: its ridge runs along the longer side.
-  const roof = ([x, y], [w, dpt], z0, h, color, grain) => {
+  const roof = ([x, y], [w, dpt], z0, h, color, grain, ends) => {
     const room = owner(x + w / 2, y + dpt / 2);
     const long = w >= dpt;
     const [len, span] = long ? [w, dpt] : [dpt, w];
@@ -349,7 +350,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
       add(room, { p: [at(0, side * span, z0), at(len, side * span, z0), at(len, span / 2, z0 + h), at(0, span / 2, z0 + h)], n: n(0, ((side ? 1 : -1) * h) / slope, span / 2 / slope), color, grain });
     for (const end of [0, 1]) {
       const peak = at(end * len, span / 2, z0 + h);
-      add(room, { p: [at(end * len, 0, z0), at(end * len, span, z0), peak, peak], n: n(end ? 1 : -1, 0, 0), color });
+      add(room, { p: [at(end * len, 0, z0), at(end * len, span, z0), peak, peak], n: n(end ? 1 : -1, 0, 0), color: ends?.color ?? color, grain: SURFACES[ends?.surface] ?? 0 });
     }
   };
   // A slanted roof up to where it is cut: it rises from the floor towards `up`, and that side stands open.
@@ -393,7 +394,7 @@ export function levelQuads(level, cut, wallColor = "#cfccc6") {
   };
   for (const f of level.furniture) {
     const grain = SURFACES[f.surface] ?? 0;
-    if (f.shape === "roof") roof(f.at, f.size, f.z, f.h, f.color, grain);
+    if (f.shape === "roof") roof(f.at, f.size, f.z, f.h, f.color, grain, f.ends);
     else if (f.shape === "slope") slope(f.at, f.size, f.z, f.h, f.color, grain, f.up);
     else if (f.shape === "round") round(f.at, f.size, f.z, f.z + f.h, f.color, grain);
     else if (f.shape === "bush") bush(f.at, f.size, f.z, f.h, f.color);

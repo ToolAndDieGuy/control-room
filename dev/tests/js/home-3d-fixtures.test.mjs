@@ -6,7 +6,7 @@ import { lightSymbol, placeDevices, readState } from "../../../custom_components
 import { Draft } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/draft.js";
 import { ICONS } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/icons.js";
 import { makeLeaf, makeModel, modelOf, poseLeaf } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/models.js";
-import { levelQuads, readPlan, wallNear } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/plan.js";
+import { levelBounds, levelQuads, readPlan, wallNear } from "../../../custom_components/control_room/frontend/libraries/home-3d/view/plan.js";
 
 const square = [[0, 0], [10, 0], [10, 10], [0, 10]];
 const plan = (more = {}) => readPlan({ units: "ft", levels: [{ id: "l", rooms: [{ id: "r", name: "Room", at: square }], walls: [{ from: [0, 0], to: [10, 0] }], ...more }] });
@@ -89,4 +89,13 @@ test("a garage door rolls up under the ceiling, a slider opens half its width", 
   const slider = makeLeaf("slider", 6, 3.9, true);
   poseLeaf(slider, "slider", 1, 1);
   assert.ok(slider.parts[0].position.x > 2.5 && slider.parts[1].position.x === 3);
+});
+
+test("an upper floor among roofs: they count for its size, and gables have a look of their own", () => {
+  const roof = { at: [10, -1], size: [8, 12], h: 4, z: -1, color: "#554433", surface: "shingles", shape: "roof", ends: { color: "#aa8855", surface: "siding" } };
+  const p = plan({ ground: false, furniture: [roof] });
+  assert.deepEqual(levelBounds(p.levels[0]), { x0: 0, y0: -1, x1: 18, y1: 11 });
+  const ends = [...levelQuads(p.levels[0], 4).values()].flat().filter((q) => q.color === "#aa8855");
+  assert.equal(ends.length, 2);
+  assert.equal(levelBounds(plan({ furniture: [roof] }).levels[0]).x1, 10, "on ground of its own only the rooms count");
 });
