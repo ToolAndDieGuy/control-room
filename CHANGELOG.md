@@ -21,6 +21,7 @@ The 3D home (card 0.8.0):
   (`poured`) and a look for the inside of a floor's walls (`inside`).
   An upper floor can stand among the real roofs around it instead of on flat ground (`ground: false`), and `doors: {color}` colours
   all hinged doors.
+- **Fixed: a tap could get lost** on a room's number or a warning when something in the house changed while the finger was down.
 - No restart needed: update, reload Control Room (Settings, Devices & services, Control Room, Reload), refresh the page.
 
 ## 0.4.4 (2026-12-30)

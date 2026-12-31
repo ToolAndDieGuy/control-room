@@ -121,6 +121,11 @@ export const ANGLES = {
 };
 const v3 = ([x, y, z]) => new THREE.Vector3(x, z, y); // plan axes to three.js axes
 
+/** Only what changed: text rewritten under a finger loses the tap. */
+const write = (el, text) => {
+  if (el.textContent !== String(text)) el.textContent = text;
+};
+
 export class HomeView {
   /** `on`: {pin(entity, el), hold(entity, el), chip(room, el), chipHold(room, el), alarm(room), room(id|null), moved(entity, place), touched(yes), shown()}
    *  `el` is what was pressed, or for something in the model itself a stand-in with only getBoundingClientRect(). */
@@ -775,12 +780,12 @@ export class HomeView {
       el.dataset.level = t.level;
       el.querySelector("path").setAttribute("d", ICONS[t.icon ?? "alert"]);
       if (!t.first) {
-        el.querySelector("span").textContent = t.label ?? (t.count > 1 ? t.count : "");
+        write(el.querySelector("span"), t.label ?? (t.count > 1 ? t.count : ""));
         el.title = `${this.rooms.get(id).room.name}: ${t.words.join(", ")}`;
         el.setAttribute("aria-label", el.title);
         continue;
       }
-      el.querySelector("span").textContent = `${t.first.system}${t.count > 1 ? ` +${t.count - 1}` : ""}`;
+      write(el.querySelector("span"), `${t.first.system}${t.count > 1 ? ` +${t.count - 1}` : ""}`);
       const label = `${this.rooms.get(id).room.name}, ${t.level}: ${t.first.system}, ${t.first.message}${t.count > 1 ? ` and ${t.count - 1} more` : ""}`;
       el.title = label;
       el.setAttribute("aria-label", label);
@@ -795,7 +800,7 @@ export class HomeView {
       if (!pin || !r) continue;
       pin.querySelector("path").setAttribute("d", ICONS[r.icon] ?? ICONS.sensor);
       const value = r.missing ? "" : this.layer === "power" ? (Number.isFinite(r.watts) ? wattText(r.watts) : "") : d.kind === "temperature" || d.kind === "climate" ? (Number.isFinite(r.value) ? `${Math.round(r.value)}°` : "") : "";
-      pin.querySelector("b").textContent = value;
+      write(pin.querySelector("b"), value);
       pin.classList.toggle("on", r.on);
       pin.classList.toggle("light", d.kind === "light");
       pin.classList.toggle("running", Boolean(r.running || r.fan?.on || (d.kind === "fan" && r.on)));
@@ -819,7 +824,7 @@ export class HomeView {
       const here = this.devices.filter((d) => d.room === id);
       const { room } = this.rooms.get(id);
       const { text, on, level, warns } = this.summary(room, here, Boolean(this.troubles.get(id)?.first));
-      chip.textContent = text;
+      write(chip, text);
       chip.classList.toggle("on", on);
       chip.classList.toggle("quiet", text === "0");
       chip.classList.toggle("wide", text.length > 3);
