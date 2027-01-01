@@ -27,7 +27,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.typing import ConfigType
 
-from . import services, websocket_api, websocket_home
+from . import services, talk, websocket_api, websocket_home
 from .backups import Backups
 from .const import DOMAIN, LOADER_URL, PANEL_FILE, PANEL_URL, SIGNAL_SETTINGS, WEBCOMPONENT
 from .data import DATA_KEY, ControlRoomData
@@ -61,6 +61,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the websocket commands and the actions."""
     websocket_api.async_register(hass)
     websocket_home.async_register(hass)
+    talk.async_register(hass)
     services.async_register(hass)
     return True
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0
+
+The 3D home (card 0.10.0):
+
+- **Dots instead of symbols.** A dot marks each thing that can be worked. Press it, or the thing itself, and its own card opens on the
+  picture. What the card shows can be chosen for each thing, and other entities can be added to it. A tap no longer switches straight away,
+  and the `symbols` option is gone.
+- **A drawer for readings and the whole home.** Readings with a small graph, scenes, scripts, switches and any dashboard card can be added
+  to it and put in order, in the editor or with `drawer`.
+- **Music.** With Music Assistant: every speaker with its volume, groups, favorites and search in a tab, and a player along the bottom
+  while something plays.
+- **Speak to the home, live.** Your voice goes to the speakers of a room or the whole home while you speak; nothing is recorded. It needs
+  an https address for the microphone. How far behind a speaker is depends on the speaker. See the card's README.
+- **The realistic look comes all at once**, instead of room by room, and a room opens right away from the whole house.
+- **This update needs a restart of Home Assistant.**
+
 ## 0.4.6 (2026-12-31)
 
 - **A realistic look for the 3D home** (card 0.9.0). With your own pictures of the rooms, a button shows a room, a floor or the whole

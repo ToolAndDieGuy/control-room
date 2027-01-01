@@ -140,6 +140,14 @@ export class Draft {
     });
   }
 
+  /** What the drawer holds; the usual parts need no list. */
+  drawer(list, usual) {
+    return this.step((c) => {
+      if (sameConfig(list, usual)) delete c.drawer;
+      else c.drawer = copy(list);
+    });
+  }
+
   addJob(job) {
     let key = null;
     this.step((c) => {

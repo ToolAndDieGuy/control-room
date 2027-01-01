@@ -28,7 +28,9 @@ import alarms from "../services/alarms.js";
 import journal from "../services/journal.js";
 import later from "../services/later.js";
 import mine from "../services/mine.js";
+import music from "../services/music.js";
 import functions from "../services/functions.js";
+import talk from "../services/talk.js";
 import updates from "../services/updates.js";
 
 /** Every service, in no particular order (the coordinator starts a provider before routing to it). */
@@ -51,7 +53,9 @@ export const SERVICES = Object.freeze([
   journal,
   later,
   mine,
+  music,
   functions,
+  talk,
   updates,
 ]);
 /** The only grant of Home Assistant's connection: everything else asks the ha service. */

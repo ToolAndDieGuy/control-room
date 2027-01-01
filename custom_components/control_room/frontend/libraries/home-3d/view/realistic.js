@@ -12,6 +12,7 @@ const SCALE = 6; // what white stands for in a picture of what is mirrored
 /** A phone gets smaller pictures: `room` for one room, `floor` for a whole floor, `maps` for the surfaces. "" is full size, h_ half, q_ a quarter. */
 const LIGHT = matchMedia("(pointer: coarse)").matches || Math.min(screen.width, screen.height) < 700;
 const SIZE = LIGHT ? { room: "h_", floor: "q_", maps: "h_" } : { room: "", floor: "h_", maps: "" };
+const AT_ONCE = LIGHT ? 2 : 4; // rooms of a floor fetched side by side
 const KEEP = LIGHT ? 1 : 3; // rooms kept ready; an older one is let go, so a phone's memory doesn't fill up
 
 // Everything about a point comes with the point, and phones get the plainest code there is: one phone's graphics refused
@@ -224,9 +225,9 @@ export class RealRooms {
 
   /** Draws in the place of the ordinary picture. */
   paint(scene, camera) {
-    if (!this.on) return this.plain(scene, camera);
+    if (!this.on) return (this.told = null), this.plain(scene, camera);
     if (!this.view.focus.room) return this.house(scene, camera);
-    const room = this.now();
+    const room = this.now() ?? this.floor.get(this.pictureOf(this.view.focus.room)); // the floor's smaller one until its own is there
     return room ? this.draw(room, camera) : this.plain(scene, camera);
   }
 
@@ -312,11 +313,13 @@ export class RealRooms {
     });
   }
 
-  /** Everything in view at once: the rooms that are done take the place of the plain ones, the rest stays as it is. */
+  /** Everything in view at once. The rooms take the place of the plain ones together, once all of them are there: one by one it would keep flickering. */
   house(scene, camera) {
     const { view } = this, levels = new Map(view.levels.filter((l) => l.group.visible).map((l) => [l.level.id, l])), want = Object.keys(this.index.rooms).filter((id) => levels.has(view.rooms.get(this.index.rooms[id][0])?.level.level.id));
-    const have = want.map((id) => this.floor.get(id)).filter(Boolean), away = [];
-    this.fill(want);
+    const ready = want.every((id) => this.floor.has(id)), have = ready ? want.map((id) => this.floor.get(id)).filter(Boolean) : [], away = [];
+    this.want = want;
+    this.tell();
+    this.fill();
     const plain = new Set(have.flatMap((r) => this.index.rooms[r.id]).map((id) => view.rooms.get(id)?.material));
     scene.traverse((o) => { if (o.visible && plain.has(o.material)) away.push(o); });
     // their doors too: those are part of the realistic rooms
@@ -330,7 +333,7 @@ export class RealRooms {
     const all = have.reduce((s, x) => s + this.sum(x) * x.d.area, 0) / Math.max(1, have.reduce((s, x) => s + x.d.area, 0));
     r.autoClear = false;
     for (const room of have) this.draw(room, camera, view.plan.cut, all);
-    if (have.length && want.every((id) => this.floor.has(id))) this.trim(levels, camera);
+    if (have.length) this.trim(levels, camera);
     r.autoClear = was;
   }
 
@@ -377,36 +380,54 @@ export class RealRooms {
     }
   }
 
-  /** Fetches the rooms for that one after the other, with smaller pictures: from here nobody sees the difference, and a phone's memory does. */
-  async fill(want) {
-    if (this.filling) return;
-    this.filling = true;
-    for (const id of want) {
-      if (!this.on) break;
-      if (this.floor.has(id)) continue;
-      this.loading(id, want.filter((k) => this.floor.has(k)).length + 1, want.length);
-      try {
-        const room = await Room.open(this.files, id, SIZE.floor);
-        if (this.closed) return void room.close();
-        this.floor.set(id, room);
-      } catch (error) {
-        if (this.closed) return;
-        this.floor.set(id, null);
-        this.failed(id, error);
-      }
-      this.view.draw();
+  /** Whether rooms in view are still on their way. */
+  get filling() {
+    return !this.want || this.want.some((id) => !this.floor.has(id));
+  }
+
+  /** How many of the rooms in view are there. */
+  tell() {
+    const left = this.want.filter((id) => !this.floor.has(id)), text = left.length ? `${this.want.length - left.length + 1}/${this.want.length}` : "";
+    if (text === this.told) return;
+    this.told = text;
+    if (left.length) this.loading(left[0], this.want.length - left.length + 1, this.want.length);
+    else this.loading(null);
+  }
+
+  /** Fetches the rooms for that, with smaller pictures: from here nobody sees the difference, and a phone's memory does.
+   *  First those in view, then the other floors, so those are there when they are asked for. */
+  fill() {
+    this.busy ??= new Set();
+    const next = () => [...this.want, ...Object.keys(this.index.rooms)].find((id) => !this.floor.has(id) && !this.busy.has(id));
+    for (let id; this.on && this.busy.size < AT_ONCE && (id = next()); ) {
+      this.busy.add(id);
+      Room.open(this.files, id, SIZE.floor).then(
+        (room) => {
+          if (this.closed) return room.close();
+          this.floor.set(id, room);
+          if (this.on) this.ready(room);
+        },
+        (error) => {
+          if (this.closed) return;
+          this.floor.set(id, null);
+          this.failed(id, error);
+        }).then(() => {
+        this.busy.delete(id);
+        if (this.closed || !this.on) return;
+        this.tell();
+        this.fill();
+        if (!this.busy.size || this.want.every((k) => this.floor.has(k))) this.view.draw();
+      });
     }
-    this.loading(null);
-    this.filling = false;
   }
 
   sum(room) {
     return this.weigh(room).reduce((s, v, i) => s + ((v[0] + v[1] + v[2]) / 3) * room.d.energy[i], 0);
   }
 
-  draw(room, camera, cut = 99, all = this.sum(room)) {
+  /** Adds up its light for how the lamps are now. */
+  light(room, cut, all) {
     const by = this.weigh(room).map((v, i) => v.map((x) => x * room.d.gain[i])), key = [...by.flat(), this.view.day, all, cut].map((x) => x.toFixed(3)).join(), r = this.view.renderer, u = room.uniforms;
-    if (room.used !== this.turn) room.used = ++this.turn;
     if (key !== room.key) {
       room.key = key;
       for (let i = 0; i < 4; i++) u.lamps.value[i].set(...(by[i] ?? [0, 0, 0])).divideScalar(room.d.gain[i] ?? 1);
@@ -423,17 +444,26 @@ export class RealRooms {
       const d = this.view.day;
       room.sky.value.setRGB(0.03 + 0.8 * d, 0.04 + 0.86 * d, 0.075 + 0.86 * d, THREE.NoColorSpace);
     }
-    const at = this.view.levels.find((l) => l.level.id === room.d.level).group.position;
+  }
+
+  draw(room, camera, cut = 99, all = this.sum(room)) {
+    if (room.used !== this.turn) room.used = ++this.turn;
+    this.light(room, cut, all);
+    const u = room.uniforms, at = this.view.levels.find((l) => l.level.id === room.d.level).group.position;
     room.group.position.copy(at);
     u.eye.value.copy(camera.position).sub(at);
     this.plain(room.scene, camera);
-    if (!room.seen) {
-      room.seen = true; // asked once a room: it makes the page wait
-      if (!this.shows(room)) {
-        const gl = r.getContext(), name = gl.getExtension("WEBGL_debug_renderer_info");
-        this.trouble(`This device's graphics drew nothing (code ${gl.getError()}, ${gl.getParameter(name ? name.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}).`);
-      }
-    }
+    this.ready(room);
+  }
+
+  /** Draws it once where nobody sees it: what the graphics have to prepare is done before the room is shown, and it tells whether anything comes out. */
+  ready(room) {
+    if (room.seen) return;
+    room.seen = true; // asked once a room: it makes the page wait
+    if (!room.key) this.light(room, 99, this.sum(room));
+    if (this.shows(room)) return;
+    const gl = this.view.renderer.getContext(), name = gl.getExtension("WEBGL_debug_renderer_info");
+    this.trouble(`This device's graphics drew nothing (code ${gl.getError()}, ${gl.getParameter(name ? name.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}).`);
   }
 
   /** Whether anything at all comes out, looked at from straight above in a tiny picture. */

@@ -1,9 +1,11 @@
-// The menu over the picture: what a device or a whole room can do. It opens beside what was held, on a phone at the
-// bottom of the screen. `card` is the home-3d-card it belongs to; what a device can do comes from view/abilities.js.
+// An item's own card over the picture, and a room's: what it can do, as its dot is pressed. It opens beside the dot, on a
+// phone at the bottom of the screen. `card` is the home-3d-card it belongs to; what a device can do comes from
+// view/abilities.js, and which of it shows, in what order and with what else, from `card` on the device's entry.
 import { css, html, nothing } from "/control_room/sdk.js";
 import { HUES, abilities, tapOf } from "../view/abilities.js";
-import { together } from "../view/devices.js";
+import { kindOf, readState, together } from "../view/devices.js";
 import { domainOf, icon } from "./home-3d-card.js";
+import { talkMenu } from "./talk.js";
 
 const TIMERS = [15, 30, 60, 120]; // minutes
 const ENDS = new Set(["light", "switch", "fan", "media_player", "input_boolean", "humidifier"]); // what a timer can end
@@ -11,64 +13,105 @@ const near = (a, b) => a === b || (Number.isFinite(Number(a)) && typeof a !== "b
 
 export function renderMenu(card) {
   const m = card._menu;
-  const body = m.room ? roomMenu(card, m.room) : m.ask ? askMenu(card, m.entity) : deviceMenu(card, m.entity);
+  const body = m.talk ? talkMenu(card) : m.room ? roomMenu(card, m.room) : deviceMenu(card, m.entity);
   if (!body) return nothing;
   return html`<div class="shade" @pointerdown=${card._closeMenu} @wheel=${card._closeMenu}></div>
     <div class="menu" role="dialog" aria-label=${body.name} tabindex="-1" @keydown=${(e) => e.key === "Escape" && (e.stopPropagation(), card._closeMenu())}>${body.parts}</div>`;
 }
 
-const head = (card, name, text, sign, level = "normal") => html`<div class="menu-head" data-level=${level}>${sign ? icon(sign) : nothing}
-  <div><strong>${name}</strong><small>${text}</small></div>
+const head = (card, name, text, sign, level = "normal", more = nothing) => html`<div class="menu-head" data-level=${level}>${sign ? icon(sign) : nothing}
+  <div><strong>${name}</strong><small>${text}</small></div>${more}
   <button type="button" class="tool" aria-label="Close" .press=${{ tap: card._closeMenu }}>${icon("close")}</button></div>`;
 
-/** "Unlock the front door?" */
-function askMenu(card, entity) {
-  const d = card._deviceOf(entity);
+/**
+ * What can be on a device's card: [{id, name, draw}], in the usual order. The editor lists the same parts, to leave some out.
+ * `switch` is drawn at the top, beside the name.
+ */
+export function cardParts(card, d) {
+  const entity = d.entity;
   const r = card._readings.get(entity);
-  const tap = d && tapOf(d, card.hass.states[entity]);
-  if (!tap) return deviceMenu(card, entity);
-  return {
-    name: `${tap.label} ${r.name}?`,
-    parts: html`${head(card, `${tap.label} ${r.name}?`, `${r.text} now`, r.icon, r.level)}
-      <div class="pair ask">
-        <button type="button" class="act main" .press=${{ tap: () => (card._closeMenu(), card._send(entity, tap.to)) }}>${tap.label}</button>
-        <button type="button" class="act" .press=${{ tap: card._closeMenu }}>Cancel</button>
-      </div>`,
-  };
-}
-
-function deviceMenu(card, entity) {
-  const d = card._deviceOf(entity);
-  const r = d && card._readings.get(entity);
-  if (!r) return null;
   const state = card.hass.states[entity];
   const work = card._works.get(entity);
   const send = (command) => card._send(entity, command);
-  const tap = tapOf({ ...d, tap: undefined }, state);
-  const domain = domainOf(entity);
+  const tap = r && !r.missing && tapOf({ ...d, tap: d.tap === "menu" ? undefined : d.tap }, state);
   const list = abilities(d, state);
   const covered = list.some((c) => ["play", "move", "clean"].includes(c.id)); // these have the same buttons already
+  const switched = tap && ["on", "off"].includes(tap.to) && !tap.ask && domainOf(entity) !== "media_player";
+  const out = [];
+  if (tap && (!covered || tap.ask)) {
+    if (switched) out.push({ id: "switch", name: "Switch", top: true, draw: () => card._toggle(d.fan ? `${r.name}: light` : r.name, r.on, () => send(tap.to), false, work?.level === "busy") });
+    else
+      out.push({
+        id: "switch",
+        name: tap.label,
+        draw: () => html`<button type="button" class="act main" ?disabled=${work?.level === "busy"} .press=${tap.ask ? { hold: () => send(tap.to), confirm: true, tap: card._hint(`${tap.label.toLowerCase()}`) } : { tap: () => send(tap.to) }}>${tap.ask ? `Hold: ${tap.label.toLowerCase()}` : tap.label}</button>`,
+      });
+  }
+  for (const c of list) if (!(tap?.ask && ["move", "clean"].includes(c.id))) out.push({ id: c.id, name: c.label ?? { play: "Playback", move: "Open and close", clean: "Cleaning", latch: "Latch", run: "Run it" }[c.id] ?? c.id, draw: () => control(card, entity, c, send) });
+  if (ENDS.has(domainOf(entity)))
+    out.push({
+      id: "timer",
+      name: "Turn off in a while",
+      draw: () => {
+        const timer = card._timer(entity);
+        if (timer) return card._option("close", `Cancel: off at ${card._clock(Date.parse(timer.at))}`, () => card._ask("later.cancel", { id: timer.id }));
+        return r.on ? timers(card, d, r, d.fan ? "Light off in" : undefined) : nothing;
+      },
+    });
+  if (d.fan) out.push({ id: "fan", name: "Fan", draw: () => fanPart(card, d) });
+  out.push({ id: "since", name: "Last change", draw: () => since(card, d, r, state) });
+  return out;
+}
+
+function since(card, d, r, state) {
   const changed = Date.parse(state?.last_changed);
-  const person = state?.context?.user_id && Object.values(card.hass.states).find((s) => s.attributes?.user_id === state.context.user_id)?.attributes.friendly_name;
-  const timer = card._timer(entity);
-  const battery = card._batteries.find((b) => b.of === entity);
-  const room = card._roomName(d.room);
-  const text = work ? work.text : [r.text, room].filter(Boolean).join(", ");
+  if (!Number.isFinite(changed) || r.missing) return nothing;
+  const user = state.context?.user_id;
+  const person = user && Object.values(card.hass.states).find((s) => s.attributes?.user_id === user)?.attributes.friendly_name;
+  const battery = card._batteries.find((b) => b.of === d.entity);
+  const what = d.kind === "light" ? (r.on ? "On since" : "Off since") : ["climate", "temperature", "sensor", "power"].includes(d.kind) ? "Last change" : `${r.text} since`;
+  return html`<p>${what} ${card._when(changed)}${person ? `, by ${person}` : ""}${battery ? `. Battery ${battery.percent}%` : ""}.</p>`;
+}
+
+/** Something else a person wants on this card: a reading, or a thing with its own controls. */
+function also(card, id) {
+  const state = card.hass.states[id];
+  const d = { entity: id, kind: kindOf(id, state?.attributes) ?? "sensor" };
+  const r = readState(d, card.hass);
+  const work = card._works.get(id);
+  const tap = !r.missing && tapOf(d, state);
+  const send = (command) => card._send(id, command);
+  const toggles = tap && ["on", "off"].includes(tap.to) && domainOf(id) !== "media_player";
+  const list = abilities(d, state).filter((c) => c.type !== "keys" || c.id === "play" || c.id === "move");
+  return html`<div class="part also"><strong>${r.name}</strong><small>${work?.text ?? r.text}</small>${toggles ? card._toggle(r.name, r.on, () => send(tap.to), false, work?.level === "busy") : nothing}</div>
+    ${tap && !toggles && !list.length ? html`<button type="button" class="act" .press=${tap.ask ? { hold: () => send(tap.to), confirm: true, tap: card._hint(tap.label.toLowerCase()) } : { tap: () => send(tap.to) }}>${tap.ask ? `Hold: ${tap.label.toLowerCase()}` : tap.label}</button>` : nothing}
+    ${list.map((c) => control(card, id, c, send))}`;
+}
+
+/** Which of the parts show, in the person's own order. */
+export function chosenParts(d, parts) {
+  const show = d.card?.show;
+  return show ? show.map((id) => parts.find((p) => p.id === id)).filter(Boolean) : parts;
+}
+
+function deviceMenu(card, entity) {
+  const d = card._deviceOf(entity) ?? (card.hass.states[entity] && { entity, kind: kindOf(entity, card.hass.states[entity].attributes) ?? "sensor" });
+  const r = d && (card._readings.get(entity) ?? readState(d, card.hass));
+  if (!r) return null;
+  const work = card._works.get(entity);
+  const parts = r.missing ? [] : chosenParts(d, cardParts(card, d));
+  const text = work ? work.text : [r.text, card._roomName(d.room)].filter(Boolean).join(", ");
   return {
     name: r.name,
-    parts: html`${head(card, r.name, text, r.icon, work?.level === "warning" ? "warning" : r.level)}
+    parts: html`${head(card, r.name, text, r.icon, work?.level === "warning" ? "warning" : r.level, parts.filter((p) => p.top).map((p) => p.draw()))}
       ${r.missing ? html`<p>It isn't reporting to Home Assistant, so it can't be worked from here.</p>` : nothing}
-      ${tap && !covered ? html`<button type="button" class="act main" ?disabled=${work?.level === "busy"} .press=${{ tap: () => send(tap.to) }}>${d.fan ? (r.on ? "Light off" : "Light on") : tap.label}</button>` : nothing}
-      ${list.map((c) => control(card, entity, c, send))}
-      ${timer
-        ? card._option("close", `Cancel: off at ${card._clock(Date.parse(timer.at))}`, () => card._ask("later.cancel", { id: timer.id }))
-        : r.on && ENDS.has(domain) ? timers(card, d, r, d.fan ? "Light off in" : undefined) : nothing}
-      ${fanPart(card, d)}
-      ${Number.isFinite(changed) && !r.missing ? html`<p>${d.kind === "light" ? (r.on ? "On since" : "Off since") : ["climate", "temperature", "sensor", "power"].includes(d.kind) ? "Last change" : `${r.text} since`} ${card._when(changed)}${person ? `, by ${person}` : ""}${battery ? `. Battery ${battery.percent}%` : ""}.</p>` : nothing}
+      ${work?.retry ? html`<button type="button" class="act" .press=${{ tap: work.retry }}>Try again</button>` : nothing}
+      ${parts.filter((p) => !p.top).map((p) => p.draw())}
+      ${(d.card?.also ?? []).map((id) => also(card, id))}
       <div class="pair">
         ${card._option("info", "Details", () => (card._closeMenu(), card._more(entity)))}
         ${d.room && card._room !== d.room ? card._option("top", "Show the room", () => card._pickRoom(d.room)) : nothing}
-        ${card.isAdmin && !card._wall ? card._option("edit", "Move or change", () => card._startEdit(entity)) : nothing}
+        ${card.isAdmin && !card._wall ? card._option("edit", "Change this card", () => card._startEdit(entity)) : nothing}
       </div>`,
   };
 }
@@ -163,6 +206,10 @@ export const menuStyles = css`
   .menu-head .tool { margin: -4px -8px -4px 0; }
   .part { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--h3-line); }
   .part strong { font-size: 15px; font-weight: 600; }
+  .part.also { align-items: center; }
+  .part.also small { flex: 1; }
+  .part.also .switch { margin: -10px 0; }
+  .menu-head .switch { margin: -4px 0; }
   .menu .act { min-height: 44px; }
   .menu .act.small { min-height: 40px; padding: 0 12px; }
   .menu .act.main, .act.main { background: var(--h3-accent); color: var(--text-primary-color, #fff); font-size: 15px; }

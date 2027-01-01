@@ -5,7 +5,8 @@ import { css, html, nothing } from "/control_room/sdk.js";
 import { Draft, findCards, sameConfig } from "../view/draft.js";
 import { KINDS, kindOf, layerOf, readState } from "../view/devices.js";
 import { middle, roomAt } from "../view/plan.js";
-import { TAPS } from "../view/abilities.js";
+import { PARTS, USUAL, drawnAs } from "../view/drawer.js";
+import { cardParts } from "./menu.js";
 import { ICONS } from "../view/icons.js";
 import { domainOf, icon } from "./home-3d-card.js";
 
@@ -288,7 +289,7 @@ export const Editing = (Base) =>
     // ---- drawing ----
 
     _renderEdit() {
-      if (this._picking) return this._renderPicker();
+      if (this._picking) return this._picking.card ? this._renderCardForm() : this._picking.cards ? this._renderCardPicker() : this._renderPicker();
       const d = this._draft;
       const t = this._picked && this._thing(this._picked);
       return html`
@@ -322,7 +323,7 @@ export const Editing = (Base) =>
           <button type="button" class="act" .press=${{ tap: () => this._pick("What counts the days?", (id) => this._addJob(id), { only: (id) => /^(counter|sensor|input_datetime|input_number|date)\./.test(id) }) }}>${icon("wrench")}Reminder</button>
         </div>
         <input type="search" placeholder="Find a symbol" aria-label="Find a symbol" .value=${this._query} @input=${(e) => (this._query = e.target.value)} />
-        ${words.length ? nothing : this._renderNew()}
+        ${words.length ? nothing : html`${this._renderDrawerList()}${this._renderNew()}`}
         ${rooms.map((r) => html`<h3>${r.name}</h3><ul class="devices">${mine.filter((t) => t.room === r.id).map(row)}</ul>`)}
         ${loose.length ? html`<h3>In no room</h3><ul class="devices">${loose.map(row)}</ul>` : nothing}
         ${mine.length ? nothing : html`<p class="calm">Nothing here${words.length ? " by that name" : " in this view"}.</p>`}
@@ -390,9 +391,9 @@ export const Editing = (Base) =>
         this._change(() => this._draft.join(light, fan, lamp ?? t));
         this.updateComplete.then(() => this._select(light));
       };
-      if (domainOf(t.entity) === "fan") return this._field("Light in the same fixture", this._entityButton(null, (id) => join(id, t.entity), { only: (id) => /^(light|switch)\./.test(id) }), "They then share one symbol: a tap switches the light, holding it works both.");
+      if (domainOf(t.entity) === "fan") return this._field("Light in the same fixture", this._entityButton(null, (id) => join(id, t.entity), { only: (id) => /^(light|switch)\./.test(id) }), "They then share one dot and one card.");
       if (t.kind !== "light") return nothing;
-      return html`${this._field("Fan in the same fixture", this._entityButton(own.fan, (id) => join(t.entity, id), { only: (id) => /^(fan|switch)\./.test(id) }), "They then share this symbol: a tap switches the light, holding it works both.")}
+      return html`${this._field("Fan in the same fixture", this._entityButton(own.fan, (id) => join(t.entity, id), { only: (id) => /^(fan|switch)\./.test(id) }), "They then share one dot and one card.")}
         ${own.fan ? html`<button type="button" class="act small" .press=${{ tap: () => this._change(() => this._draft.part(t.entity, t)) }}>Give the fan its own symbol</button>` : nothing}`;
     }
 
@@ -410,6 +411,122 @@ export const Editing = (Base) =>
         <small>Each lamp works them all.</small></div>`;
     }
 
+    /** What is on the card that its dot opens: which parts, in what order, and anything else from the home. */
+    _cardFields(t, own, set) {
+      const parts = cardParts(this, { ...t, ...own });
+      const shown = own.card?.show ?? parts.map((p) => p.id);
+      const extra = own.card?.also ?? [];
+      const keep = (show, more) => {
+        const usual = show.length === parts.length && parts.every((p, i) => p.id === show[i]);
+        set({ card: usual && !more.length ? "" : { ...(!usual && { show }), ...(more.length && { also: more }) } });
+      };
+      const order = [...shown.filter((id) => parts.some((p) => p.id === id)), ...parts.map((p) => p.id).filter((id) => !shown.includes(id))];
+      const up = (list, i) => list.map((x, k) => (k === i - 1 ? list[i] : k === i ? list[i - 1] : x));
+      return html`${this._field("Its dot", this._choose(own.dot === undefined ? "" : own.dot ? "on" : "off", [{ id: "", name: "When it can be worked (usual)" }, { id: "on", name: "Always" }, { id: "off", name: "Never" }], (v) => set({ dot: v === "" ? "" : v === "on" })))}
+        ${parts.some((p) => p.id === "switch") ? this._field("Switching it", this._choose(own.tap === "menu" ? "" : (own.tap ?? (own.confirm ? "ask" : "")), [{ id: "", name: "What's usual for it" }, { id: "toggle", name: "Right away" }, { id: "ask", name: "Hold to confirm" }], (tap) => set({ tap, confirm: "" }))) : nothing}
+        <div class="field"><span>On its card</span><ul class="parts">
+          ${order.map((id, i) => {
+            const on = shown.includes(id);
+            return html`<li><label><input type="checkbox" .checked=${on} @change=${() => keep(on ? shown.filter((x) => x !== id) : [...shown, id], extra)} />${parts.find((p) => p.id === id).name}</label>
+              ${on && i ? html`<button type="button" class="tool" aria-label="Move up" .press=${{ tap: () => keep(up(shown, i), extra) }}>${icon("up")}</button>` : nothing}</li>`;
+          })}
+          ${extra.map((id) => html`<li><label>${this._nameOf(id)}</label><button type="button" class="tool" aria-label="Take ${this._nameOf(id)} off the card" .press=${{ tap: () => keep(shown, extra.filter((x) => x !== id)) }}>${icon("trash")}</button></li>`)}
+        </ul><button type="button" class="act small" .press=${{ tap: () => this._pick("Add to its card", (id) => keep(shown, [...new Set([...extra, id])]), { only: (id) => id !== t.entity }) }}>Add something else to it</button></div>`;
+    }
+
+    // ---- the drawer ----
+
+    _renderDrawerList() {
+      const list = this._draft.config.drawer ?? USUAL;
+      const put = (next) => this._change(() => this._draft.drawer(next, USUAL));
+      const name = (x) => (typeof x === "string" ? PARTS[x] : x.card ? `Card: ${x.card.title ?? x.card.name ?? x.card.type.replace(/^custom:/, "")}` : (x.name ?? this._nameOf(x.entity)));
+      const change = (i, more) => put(list.map((x, k) => (k === i ? Object.fromEntries(Object.entries({ ...x, ...more }).filter(([, v]) => v !== "" && v !== false)) : x)));
+      const left = USUAL.filter((p) => !list.includes(p));
+      return html`<details class="drawer-list" ?open=${this._drawerOpen} @toggle=${(e) => (this._drawerOpen = e.target.open)}><summary>What's in the drawer (${list.length})</summary>
+        <ul class="parts">${list.map((x, i) => html`<li><label>${name(x)}</label>
+          ${x.entity && drawnAs(x.entity) === "reading" ? html`<label class="tick"><input type="checkbox" .checked=${Boolean(x.graph)} @change=${(e) => change(i, { graph: e.target.checked })} />Graph</label>` : nothing}
+          ${x.card ? html`<button type="button" class="tool" aria-label="Edit this card" .press=${{ tap: () => this._editCard(x.card, (card) => put(list.map((y, k) => (k === i ? { card } : y)))) }}>${icon("edit")}</button>` : nothing}
+          ${i ? html`<button type="button" class="tool" aria-label="Move up" .press=${{ tap: () => put(list.map((y, k) => (k === i - 1 ? list[i] : k === i ? list[i - 1] : y))) }}>${icon("up")}</button>` : nothing}
+          <button type="button" class="tool" aria-label="Take it out" .press=${{ tap: () => put(list.filter((_, k) => k !== i)) }}>${icon("trash")}</button></li>`)}</ul>
+        <div class="pair adds">
+          <button type="button" class="act" .press=${{ tap: () => this._pick("Add to the drawer", (id) => put([...list, { entity: id }])) }}>${icon("plus")}Reading or button</button>
+          <button type="button" class="act" .press=${{ tap: () => this._pickCard((card) => put([...list, { card }])) }}>${icon("plus")}Any card</button>
+          ${left.map((p) => html`<button type="button" class="act" .press=${{ tap: () => put([...list, p]) }}>${icon("plus")}${PARTS[p]}</button>`)}
+        </div></details>`;
+    }
+
+    /** Every card Home Assistant and its packs have, by name. */
+    async _pickCard(take) {
+      this._query = "";
+      this._picking = { title: "Add a card", cards: [], take };
+      try {
+        const c = await this.cr.request("cards.catalog", {}, { timeout: 60000 });
+        if (this._picking?.cards) this._picking = { ...this._picking, cards: [...c.libraries, ...c.builtin, ...c.packs, ...c.other].filter((x) => x.type !== TYPE), ready: true };
+      } catch (err) {
+        this._picking = null;
+        this._trouble = err?.message ?? String(err);
+      }
+    }
+
+    _renderCardPicker() {
+      const { title, cards, ready, take } = this._picking;
+      const words = this._query.toLowerCase().split(/\s+/).filter(Boolean);
+      const found = cards.filter((c) => words.every((w) => `${c.name} ${c.type} ${c.source}`.toLowerCase().includes(w)));
+      const close = () => ((this._picking = null), (this._query = ""));
+      const add = async (type) => {
+        close();
+        const { config } = await this.cr.request("cards.preview", { type }, { timeout: 60000 }).catch(() => ({ config: { type } }));
+        this._editCard(config, take);
+      };
+      return html`<div class="picker">
+        <div class="head edit-head"><button type="button" class="tool" aria-label="Back" .press=${{ tap: close }}>${icon("back")}</button><h2>${title}</h2></div>
+        <input type="search" placeholder="Name of a card" aria-label="Find a card" .value=${this._query} @input=${(e) => (this._query = e.target.value)} />
+        ${ready ? nothing : html`<p class="calm">Loading…</p>`}
+        <ul class="devices">${found.slice(0, 80).map((c) => html`<li><button type="button" class="what" .press=${{ tap: () => add(c.type) }}><span>${c.name}<small>${c.source}</small></span></button></li>`)}</ul></div>`;
+    }
+
+    /** A card's settings: its own form where it has one, and always its code. */
+    async _editCard(config, take) {
+      this._picking = { title: "Card", card: config, take, text: JSON.stringify(config, null, 2) };
+      const made = await this.cr.request("cards.editor", { config }, { timeout: 60000 }).catch(() => null);
+      if (this._picking?.card !== config || made?.kind !== "element") return;
+      const el = made.element;
+      el.hass = this.hass;
+      try {
+        el.setConfig(config);
+      } catch {
+        return; // it can't show this one; its code is there
+      }
+      el.addEventListener("config-changed", (e) => {
+        e.stopPropagation();
+        if (!this._picking) return;
+        this._picking = { ...this._picking, card: e.detail.config, text: JSON.stringify(e.detail.config, null, 2), wrong: null };
+        el.setConfig(e.detail.config);
+      });
+      this._picking = { ...this._picking, form: el };
+    }
+
+    _renderCardForm() {
+      const p = this._picking;
+      if (p.form) p.form.hass = this.hass;
+      const typed = (e) => {
+        try {
+          const card = JSON.parse(e.target.value);
+          if (typeof card?.type !== "string") throw new Error("It needs a type.");
+          this._picking = { ...p, card, text: e.target.value, wrong: null };
+          p.form?.setConfig(card);
+        } catch (err) {
+          this._picking = { ...p, text: e.target.value, wrong: err.message };
+        }
+      };
+      return html`<div class="picker">
+        <div class="head edit-head"><button type="button" class="tool" aria-label="Back" .press=${{ tap: () => (this._picking = null) }}>${icon("back")}</button><h2>${p.title}</h2>
+          <button type="button" class="act main" ?disabled=${Boolean(p.wrong)} .press=${{ tap: () => ((this._picking = null), p.take(p.card)) }}>Use it</button></div>
+        ${p.form ?? nothing}
+        <details ?open=${!p.form}><summary>Its code (JSON)</summary><textarea rows="12" spellcheck="false" aria-label="The card's code" .value=${p.text} @change=${typed}></textarea></details>
+        ${p.wrong ? html`<div class="note" role="alert"><p>${p.wrong}</p></div>` : nothing}</div>`;
+    }
+
     _deviceForm(t) {
       const key = t.entity;
       const own = this._draft.device(key) ?? {};
@@ -424,7 +541,7 @@ export const Editing = (Base) =>
           ${this._field("Shown as", this._choose(own.kind, [{ id: "", name: `${KIND_NAMES[usual]} (usual)` }, ...KINDS.filter((k) => k !== usual).map((id) => ({ id, name: KIND_NAMES[id] ?? id }))], (kind) => set({ kind })), t.kind === "light" ? "A light shines in its room." : "")}
           ${this._symbols(own.icon, (icon) => set({ icon }))}
           ${this._fanFields(t, own)}
-          ${this._field("A tap", this._choose(own.tap ?? (own.confirm ? "ask" : ""), TAPS, (tap) => set({ tap, confirm: "" })), "Holding it always opens its menu.")}
+          ${this._cardFields(t, own, set)}
           ${this._placeFields(t)}
           ${this._alsoFields(t, own, set)}
           ${moves && openings.length ? this._field("Moves in the picture", this._choose(own.opening, [{ id: "", name: "Nothing" }, ...openings], (opening) => set({ opening }))) : nothing}
@@ -560,6 +677,11 @@ export const editStyles = css`
   .symbols button[aria-pressed="true"] { background: color-mix(in srgb, var(--h3-accent) 32%, transparent); color: var(--h3-ink); box-shadow: inset 0 0 0 1.5px var(--h3-accent); }
   .link.out { margin-top: 4px; color: var(--cr-alarm); }
   details { margin-top: 10px; }
+  .parts li { display: flex; align-items: center; min-height: 44px; border-bottom: 1px solid var(--h3-line); }
+  .parts label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 15px; color: var(--h3-ink); overflow-wrap: anywhere; }
+  .parts .tick { flex: none; font-size: 13px; color: var(--h3-soft); }
+  .parts input { width: 18px; height: 18px; accent-color: var(--h3-accent); }
+  .parts + .act { justify-self: start; margin-top: 6px; }
   summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; color: var(--h3-soft); }
   .picked-pin { outline: 2px solid var(--h3-accent); }
 `;

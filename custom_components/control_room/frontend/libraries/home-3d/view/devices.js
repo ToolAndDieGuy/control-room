@@ -4,7 +4,7 @@ import { findOpening, middle, roomAt, spread } from "./plan.js";
 
 // Most useful first. `layer` is the tab a device shows under.
 export const LAYERS = [
-  { id: "lights", name: "Lights", icon: "light" },
+  { id: "lights", name: "Home", icon: "light" },
   { id: "climate", name: "Temperature", icon: "temperature" },
   { id: "security", name: "Security", icon: "lock" },
   { id: "power", name: "Power", icon: "power" },
@@ -39,6 +39,10 @@ export const PARTS = ["watts", "temperature", "plug", "alarm", "part_of", "batte
 export const entitiesOf = (d) => [d.entity, ...PARTS.map((k) => d[k])].filter((id) => typeof id === "string");
 /** Does it show in this view? What has a power reading is also in the power view. */
 export const inLayer = (d, layer) => layerOf(d.kind) === layer || (layer === "power" && Boolean(d.watts));
+
+const WORKED = new Set(["light", "switch", "fan", "lock", "cover", "valve", "climate", "media_player", "vacuum", "lawn_mower", "humidifier", "water_heater", "siren", "input_boolean", "scene", "script", "automation", "button", "input_button", "number", "input_number", "select", "input_select", "remote"]);
+/** Can it be told to do something? Only then it has a dot in the picture. `dot` on the device says otherwise. */
+export const worked = (d) => d.dot ?? (WORKED.has(d.entity.split(".")[0]) || Boolean(d.fan));
 
 const BINARY = {
   door: "door",

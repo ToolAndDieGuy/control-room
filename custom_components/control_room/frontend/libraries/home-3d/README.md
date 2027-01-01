@@ -1,7 +1,7 @@
 # Home in 3D
 
 A Control Room card library with one card, `custom:home-3d-card`: the home as a cutaway 3D model with its lights and
-other devices in place. Version 0.8.0. It opens on an invented stand-in house until the card is given a `plan`.
+other devices in place. Version 0.10.0. It opens on an invented stand-in house until the card is given a `plan`.
 
 ## Install
 
@@ -54,6 +54,9 @@ weather: weather.home    # false for none; the first weather entity by itself
 power_total: sensor.home_power
 low_battery: 20
 realistic: home-3d # your own pictures of the rooms, in /config/control_room/private/home-3d (see The realistic look)
+drawer: [summary, attention, todo, talk, rooms]      # this is the usual; see The drawer
+music: {players: [media_player.example], bar: true}  # left out: every Music Assistant speaker; false for none
+talk: {everywhere: media_player.example_group}       # left out: every speaker that can; false for none. See Speaking live
 effects: true      # false: nothing moves by itself
 wall: false        # true: start as a wall screen
 wake: false        # act: the first touch of a resting wall screen already works what it lands on; else it only wakes the screen
@@ -66,7 +69,7 @@ height: 640px      # only in a sections view; a panel view fills the screen
   close on the house, and a sign at its edge leads there. It is drawn when its level is picked, not when all levels are shown.
 - Opening types: door, slider, window, garage.
 - `fixtures` on a level are lights that Home Assistant can't switch, such as ones on a pull chain: `- at: [8, 5]`, with a `name` if you
-  like. They show as small hollow symbols in the Lights layer and aren't counted. Give one an `entity`, or the level a
+  like. They are drawn, have no dot and aren't counted. Give one an `entity`, or the level a
   `fixtures_entity` for all of them, when they are wired to a switch that Home Assistant knows: they then light up with it.
 - Floors: wood, tile, carpet, concrete, stone, deck, ground. Optional per level: `furniture` (boxes; `shape: roof` for a gable roof, `shape: round` for a tank, `z` to raise one) and `stairs` (`down: true` for a flight that leads down, `rise` for how high the drawn part climbs).
 - Kinds: light, lock, door, window, garage, climate, temperature, motion, leak, smoke, camera, media, fan, cover, power,
@@ -74,9 +77,11 @@ height: 640px      # only in a sections view; a panel view fills the screen
   is taken for a light: a guess to correct with `kind: switch` or `hide`.
 - `north` on the plan is the compass bearing its top points to (0 is north). With it the sun falls through the right windows and
   the rain blows the right way.
-- The things themselves are pressed: lamps, fans, locks, doors and the rest are models in the picture (`view/models.js`), shaped after the
-  light's symbol, on the nearest wall, the floor or under the ceiling. Symbols come while editing, and for a value, a warning or something
-  that doesn't report. `symbols: true` on the card brings them back everywhere.
+- Lamps, fans, locks, doors and the rest are models in the picture (`view/models.js`), shaped after the light's symbol, on the nearest
+  wall, the floor or under the ceiling. Each that can be worked has a dot. `dot: false` on a device takes its dot away, `dot: true`
+  gives one to a thing that is only read. Symbols come only while editing.
+- `card` on a device makes its card your own: `card: {show: [switch, brightness], also: [sensor.example]}`. `show` is what it has, in
+  your order, and `also` adds other entities to it. The editor lists what each device's card can show.
 - `also: [[x, y, z], ...]` on a light puts more lamps on the same switch, such as one on each side of a driveway. Each works them all.
 - A door with an `id` follows its sensor, lock or opener: it swings, slides or rolls up. One without an `id` (up to 3.3 ft wide) stands open; a
   tap swings it in the picture only. `color` on an opening is the colour of its door, and `doors: {color}` on the
@@ -87,8 +92,8 @@ height: 640px      # only in a sections view; a panel view fills the screen
   wall alone), `shape: soft` for padded furniture, `surface: rug` and `surface: studs`; stairs take a `color` and `open: true`.
 - `ground: false` on an upper floor leaves out the flat ground, so it can stand among the roofs of the floor below: `roof` (with
   `ends: {color, surface}` for its gables) and `slope` furniture, which may start below the floor (a negative `z`).
-- A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one symbol: a tap switches the
-  light, holding it opens both. In the list the fan has a button of its own beside the light's switch.
+- A ceiling fan with a light in it is one entry: `{entity: light.x, fan: fan.x, room: ..., at: ...}`. It has one dot, and
+  its card works both.
 - A light's symbol follows its name (chandelier, vanity, string lights, lamp, porch, island and so on); `icon` picks another:
   light, ceilingLight, fanLight, pendant, chandelier, recessed, track, tube, sconce, vanity, lamp, floorLamp, deskLamp, strip, string, tree,
   outdoor, postLamp or flood. A fixture takes `icon` too.
@@ -109,11 +114,11 @@ height: 640px      # only in a sections view; a panel view fills the screen
 
 Administrators can edit it with the pencil on the picture, with **Move or change** in a device's menu, or on the **3D home** page of the
 Control Room Center (0.4.0 or later). Tap a symbol to change it, drag it to move it (or nudge it with the arrow keys). You can add a
-device, a light without a switch or a reminder, tie a symbol to another entity, choose its symbol, name, height and what a tap does, and
-take it out again. There is undo and redo. **Save** writes the card back to its dashboard after making a backup, and refuses when the
+device, a light without a switch or a reminder, tie a symbol to another entity, choose its symbol, name, height, whether it has a dot and
+what its card shows, and take it out again. The drawer is changed there too. There is undo and redo. **Save** writes the card back to its dashboard after making a backup, and refuses when the
 dashboard was changed somewhere else in the meantime.
 
-The same in the configuration, for each entry of `devices`: `icon` (a symbol's name), `tap: toggle | ask | menu`, `kind`, `name`,
+The same in the configuration, for each entry of `devices`: `icon` (a symbol's name), `tap: toggle | ask` (`ask`: its switch has to be held), `kind`, `name`,
 `room`, `at`, `opening`, `reach` (how far a light shines, in feet).
 
 ## Using it
@@ -122,16 +127,17 @@ The same in the configuration, for each entry of `devices`: `icon` (a symbol's n
 the bottom of your drawing. In all but Free drag the angle is locked: dragging moves the picture, and a pinch or the wheel zooms, nothing
 else. Each screen remembers its own view.
 
-A drag or a pinch may begin on a symbol. Free drag works like a map on a phone: two fingers pinch to zoom, twist to turn, and both
+A drag or a pinch may begin on a dot. Free drag works like a map on a phone: two fingers pinch to zoom, twist to turn, and both
 slide up or down to tilt. With a mouse, dragging with the right button (or with Shift or Ctrl) turns and tilts. A pinch on the picture
 never zooms the page; on the list beside it, it can.
 
-A tap switches: a light, a fan, a plug, a speaker, or in the Lights view a room's number for all its lights. What lets someone in,
-moves something heavy or stops equipment asks first: unlocking, the garage door, a machine's plug. What has nothing to switch opens its
-menu. Hold anything, in the picture or in the list, for its menu, with what that thing can do: brightness, warmth and color, a fan's
-speeds and direction, playing, volume and source, a thermostat's modes, a cover's position, a timer to turn it off, since when and by
-whom, and Details. Doors, garage doors and fans in the model itself can be tapped and held too, and holding a floor opens the room's
-menu. "All off" and "everything off" are held until they fill; they are lights, fans and players, never a plug.
+**Dots** mark what can be worked. Press one, or the thing itself, and its own card opens, with what it can do: on and off, brightness,
+warmth and color, a fan's speeds and direction, playing, volume and source, a thermostat's modes, a cover's position, a timer to turn it
+off, since when and by whom, and Details. What lets someone in, moves something heavy or stops equipment has to be held: unlocking, the
+garage door, a machine's plug. Temperatures and power show as numbers in their views, and only trouble gets a marker.
+
+**Music** from Music Assistant has a tab of its own in the drawer: every speaker with its volume, which speakers play together, and your
+favorites and a search. While something plays, a bar along the bottom has the player and its volume.
 
 A room with an alarm is outlined and marked with it; the marker opens the same choices as the alarm list, and an alarm quieted in
 one is quiet in both. A small grey marker means something to do there: a job that is due, laundry, bins, a silent device, a low battery.
@@ -140,6 +146,30 @@ The **wall screen** button fills the screen with the picture and a clock. A minu
 house, and it dims from 10 at night to 6 in the morning. Adding `?wall` to the address starts it that way.
 
 Nothing is drawn while nothing changes. Fans and weather stop when the card is out of sight or the device asks for reduced motion.
+
+## The drawer
+
+The drawer holds readings and what concerns the whole home; a single thing is worked from its card. `drawer` is a list, in your order:
+
+- `summary` (lights on, everything off), `attention` (trouble), `todo` (jobs, laundry, bins), `talk`, `rooms`.
+- `{entity: sensor.example, name: Well, graph: true}`: a reading, a switch, or a button for a scene or script. `confirm: true`: it has to
+  be held.
+- `{card: {type: tile, entity: ...}}`: any dashboard card.
+
+## Speaking live
+
+**Speak to the home** sends your voice to the speakers of one room, several or the whole home while you speak. Nothing is recorded or kept.
+Music that was playing goes on afterwards, and the volume goes back.
+
+- A browser only gives a page the microphone over **https**, so open Home Assistant at an https address.
+- Speakers fetch the sound from Home Assistant's own address (Settings, System, Network), so they must be able to reach it.
+- It isn't a phone call: a speaker collects a little sound before it plays. About a second in a browser on the same machine; speakers
+  differ, so try yours.
+- One talk lasts at most 5 minutes and stops when the page closes. While it lasts the sound is at an address with a long random name that
+  needs no login, since speakers can't log in; it is gone when the talk ends.
+
+Options of `talk`: `speakers` (a list; else every speaker that can), `everywhere` (a speaker group for the whole home, so that all play in
+step) with `covers` (the speakers in it), and `volume` in percent for the talk.
 
 ## The realistic look
 
@@ -157,7 +187,7 @@ Home Assistant (3D models with baked light); the card only shows them. The folde
   daylight and each lamp), and smaller `h_` and `q_` copies for phones and whole floors.
 - the surfaces, `<name>.webp` and `h_<name>.webp`.
 
-What to know: doors and fans stand still in this look, lights and locks are round symbols again, and a room's pictures don't change
+What to know: doors and fans stand still in this look, and a room's pictures don't change
 when you move furniture or lamps in the editor. Rooms without pictures keep the ordinary look. If a device can't draw it, the card
 says why and goes back to the ordinary look.
 

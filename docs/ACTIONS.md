@@ -6,7 +6,7 @@ module and reached only through the coordinator; a module may request only what 
 | Module | Provides (actions) | Requires | Emits | Listens |
 |---|---|---|---|---|
 | `coordinator` (built in) | `system.inspect`, `system.health`, `system.trace` | — | — | — |
-| `ha` (host) | `ha.callWS`, `ha.callService`, `ha.callApi`, `ha.getHass`, `ha.getStates`, `ha.user`, `ha.titles`, `ha.subscribe`, `ha.subscribeTemplate`, `ha.renderTemplate`, `ha.waitFor` | — | `ha.ready` | — |
+| `ha` (host) | `ha.callWS`, `ha.callService`, `ha.callApi`, `ha.getHass`, `ha.getStates`, `ha.user`, `ha.titles`, `ha.subscribe`, `ha.sendBinary`, `ha.subscribeTemplate`, `ha.renderTemplate`, `ha.waitFor` | — | `ha.ready` | — |
 | `settings` | `settings.get`, `settings.update` | `ha.callWS` | `settings.changed` | — |
 | `dashboard` | `dashboard.target`, `dashboard.list`, `dashboard.load`, `dashboard.tree`, `dashboard.getAt`, `dashboard.find`, `dashboard.save`, `dashboard.patch` | `ha.callWS`, `settings.get`, `backups.create` | `dashboard.saved` | — |
 | `backups` | `backups.list`, `backups.create`, `backups.get`, `backups.delete`, `backups.restore` | `ha.callWS`, `dashboard.save`, `dashboard.target` | `backups.changed` | — |
@@ -91,6 +91,6 @@ Permissions: `ha.subscribe`, `ha.titles`, `notify.toast`, `nav.openHA`, `nav.det
 
 ## The built-in card library `home-3d`
 
-Permissions: `dashboard.load`, `dashboard.patch`, `control.run`, `control.call`, `later.add`, `later.cancel`, `alarms.quiet`, `alarms.unquiet`, `history.states`, `home.state`, `journal.add`, `nav.openHA`, `places.current`, `places.back`, `notify.toast`
+Permissions: `dashboard.load`, `dashboard.patch`, `control.run`, `control.call`, `later.add`, `later.cancel`, `alarms.quiet`, `alarms.unquiet`, `history.states`, `history.trend`, `music.search`, `music.library`, `talk.can`, `talk.start`, `talk.stop`, `cards.host`, `cards.editor`, `cards.catalog`, `cards.preview`, `home.state`, `journal.add`, `nav.openHA`, `places.current`, `places.back`, `notify.toast`
 
-- `custom:home-3d-card`: The home as a 3D model: tap a light to switch it, hold it for its menu, tap a room for everything in it, and see alarms, doors and running equipment where they are.
+- `custom:home-3d-card`: The home as a 3D model: a dot over everything that can be worked opens its own card, with music, speaking live to the rooms, and alarms, doors and running equipment where they are.

@@ -21,16 +21,22 @@
 import { ControlRoomCard, TOKENS_CSS, css, html, nothing, svg, unsafeCSS } from "/control_room/sdk.js";
 import { ANGLES, HomeView } from "../view/home-view.js";
 import { readPlan, roomAt } from "../view/plan.js";
-import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeDevices, readDevices, roomClimate, together, readState, readWeather, roomWatts, wattText, wattsOf } from "../view/devices.js";
+import { LAYERS, comfort, daylight, entitiesOf, inLayer, kindOf, layerOf, placeDevices, readDevices, roomClimate, together, readState, readWeather, roomWatts, wattText, wattsOf, worked } from "../view/devices.js";
 import { applyQuiet, placeAlarms, quietKey, readAlarms } from "../view/alarms.js";
 import { jobState, jobText, lastLoad, pickup, readBins, readUpkeep } from "../view/chores.js";
 import { sunOver } from "../view/sun.js";
 import { RealRooms } from "../view/realistic.js";
 import { attachPress } from "../view/press.js";
 import { ICONS } from "../view/icons.js";
-import { abilities, commandOf, tapOf } from "../view/abilities.js";
+import { commandOf } from "../view/abilities.js";
 import { menuStyles, renderMenu } from "./menu.js";
 import { Editing, editStyles } from "./editing.js";
+import { WithMusic, musicStyles, renderMusic, renderPlayer } from "./music.js";
+import { drawEntry, drawerStyles } from "./drawer.js";
+import { WithTalk, talkButton, talkStyles } from "./talk.js";
+import { readTalk } from "../view/talk.js";
+import { readDrawer } from "../view/drawer.js";
+import { playing, readMusic, readPlayers } from "../view/music.js";
 import { SAMPLE_PLAN } from "../sample/plan.js";
 
 const SEEN = "home-3d-card:done"; // laundry and bins dealt with, on this screen
@@ -48,9 +54,9 @@ const DOING = { on: "Turning on…", off: "Turning off…", lock: "Locking…", 
 export const icon = (name) => html`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${svg`<path d=${ICONS[name]}></path>`}</svg>`;
 export const domainOf = (id) => id.split(".")[0];
 
-export class Home3dCard extends Editing(ControlRoomCard) {
+export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
   static properties = {
-    ...ControlRoomCard.properties,
+    ...super.properties,
     layout: { type: String, reflect: true }, // Home Assistant sets "panel" on the one card of a panel view
     _layer: { state: true },
     _level: { state: true },
@@ -132,6 +138,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     this._stale = true;
     const hasRoom = (id) => plan.levels.some((l) => l.rooms.some((r) => r.id === id));
     this._upkeep = readUpkeep(config.upkeep, hasRoom);
+    this._drawer = readDrawer(config.drawer);
+    this._music = readMusic(config.music);
+    this._talk = readTalk(config.talk);
     this._bins = readBins(config.bins, hasRoom);
     if (config.realistic && !/^[a-z0-9_-]+$/i.test(config.realistic)) throw new Error("realistic: the name of a folder in /config/control_room/private, such as home-3d");
     this._wall = !this.keeper && Boolean(config.wall || readKept(WALL) || new URLSearchParams(location.search).has("wall"));
@@ -173,10 +182,11 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       this._placed = places.placed.map((d) => ({ ...d, layer: layerOf(d.kind) }));
       this._unplaced = places.unplaced;
       this._weather = this.config.weather === false ? null : (this.config.weather ?? Object.keys(this.hass.states).find((id) => id.startsWith("weather.")) ?? null);
-      this._watched = [...new Set([...this._placed, ...this._unplaced].flatMap(entitiesOf).concat(this._plan.levels.flatMap((l) => l.fixtures.flatMap((f) => f.entity ?? []))).concat("sun.sun", this._weather ?? [], this.config.alarms || [], this.config.power_total ?? [], this._upkeep.map((j) => j.entity)))];
+      this._watched = [...new Set([...this._placed, ...this._unplaced].flatMap(entitiesOf).concat(this._plan.levels.flatMap((l) => l.fixtures.flatMap((f) => f.entity ?? []))).concat("sun.sun", this._weather ?? [], this.config.alarms || [], this.config.power_total ?? [], this._upkeep.map((j) => j.entity), this._drawer.flatMap((x) => x.entity ?? []), this._placed.flatMap((d) => d.card?.also ?? []), this._music?.players?.map((p) => p.entity) ?? (this._music ? Object.keys(this.hass.states).filter((id) => this.hass.entities?.[id]?.platform === "music_assistant") : [])))];
       this._newDevices = true;
     }
     this._readings = new Map([...this._followed(), ...this._placed, ...this._unplaced].map((d) => [d.entity, readState(d, this.hass)]));
+    this._players = readPlayers(this.hass, this._music);
     this._batteries = this._findBatteries();
     this._sort();
     this._chores = this._findChores();
@@ -241,6 +251,19 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       console.warn("[home-3d] no history for the laundry:", err?.message ?? err);
     } finally {
       this._reading = false;
+    }
+  }
+
+  /** The small lines in the drawer: the last day, read again every ten minutes. */
+  async _readTrends() {
+    const entities = this._drawer?.filter((x) => x.graph).map((x) => x.entity) ?? [];
+    if (!entities.length || !this.cr || Date.now() - (this._trendsAt ?? 0) < 600000) return;
+    this._trendsAt = Date.now();
+    try {
+      this._trends = new Map(Object.entries(await this.cr.request("history.trend", { entities, hours: 24, points: 48 }, { timeout: 60000 })));
+      this.requestUpdate("_layer");
+    } catch {
+      this._trends = null; // the readings are there without their lines
     }
   }
 
@@ -310,10 +333,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     if (!this._view && !this._noView && this.isConnected) {
       try {
         this._view = new HomeView(stage, {
-          pin: (entity, el) => (this._draft ? this._select(entity) : this._pin(entity, el)),
-          hold: (entity, el) => !this._draft && this._openMenu({ entity }, el),
-          chip: (room, el, warns) => this._chip(room, el, warns),
-          chipHold: (room, el) => (this._draft ? this._editRoom(room) : this._openMenu({ room }, el)),
+          pin: (entity, el) => (this._draft ? this._select(entity) : this._openMenu({ entity }, el)),
           touched: (yes) => {
             this._touched = yes;
             if (yes && this._newHere) keep(MOVED, !(this._newHere = false)); // they know how it moves
@@ -351,12 +371,11 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       focus: { level: this._level, room: this._room },
       tints: this._layer === "climate" ? this._tints() : this._layer === "power" ? this._powerTints() : null,
       alarms: this._alarms,
-      service: this._service(),
       weather,
       sun: sunOver(this._plan, this.hass.states["sun.sun"], weather?.cloud ?? 0),
       props: this._chores.filter((c) => c.prop).map((c) => ({ kind: c.prop, room: c.room, at: c.at })),
       still: this.config.effects === false,
-      symbols: this.config.symbols === true || Boolean(view.painter?.on), // those rooms have no lamps of their own to press
+      symbols: Boolean(view.painter?.on), // those rooms have their own lamps: no models
       colors: { cap: color("--h3-cut", "#777"), leaf: color("--h3-leaf", "#888"), accent: color("--h3-accent", "#03a9f4"), advisory: color("--cr-advisory", "#2196f3"), warning: color("--cr-warning", "#f2b01e"), alarm: color("--cr-alarm", "#e5443b") },
     });
     if (view.angle !== this._angle) view.setAngle(this._angle);
@@ -458,12 +477,13 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   _rest() {
     if (this._draft) return;
-    Object.assign(this, { _idle: true, _room: null, _level: null, _open: null, _menu: null, _choosing: false, _layer: "lights" });
+    Object.assign(this, { _idle: true, _tab: "home", _room: null, _level: null, _open: null, _menu: null, _choosing: false, _layer: "lights" });
     this.updateComplete.then(() => this._view?.fit(true));
   }
 
   _tick = () => {
     this._now = Date.now();
+    this._readTrends();
     if (this._now - (this._loadsAt ?? 0) > 170000) {
       this._loadsAt = this._now;
       this._readLoads();
@@ -482,7 +502,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   connectedCallback() {
     super.connectedCallback();
-    const stops = [this.cr?.on?.("home.changed", (home) => (this._home = home)), this.cr?.on?.("places.changed", this._aim)];
+    const stops = [this.cr?.on?.("home.changed", (home) => (this._home = home)), this.cr?.on?.("places.changed", this._aim), this.cr?.on?.("talk.changed", this._heardLine)];
     this._stop = () => stops.forEach((stop) => stop?.());
     this.cr?.request("places.current").then(this._aim).catch(() => {});
     this.cr?.request("home.state").catch(() => {});
@@ -500,23 +520,6 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       tints.set(room.id, { color: c < 0 ? "#3f8fd8" : c > 0 ? "#e2a02c" : "#8b9094", by: c === 0 ? 0.35 : 0.35 + 0.22 * Math.abs(c) });
     }
     return tints;
-  }
-
-  /** Rooms where something needs a hand: a device that is silent, a battery that is nearly empty. */
-  _service() {
-    const out = new Map();
-    for (const c of this._chores) {
-      if (c.when !== "due" || !c.room) continue;
-      const had = out.get(c.room);
-      out.set(c.room, { icon: had?.icon ?? c.icon, at: had ? had.at : c.at, label: had ? `${had.label.replace(/ \+\d+$/, "")} +${had.words.length}` : (c.label ?? c.name), words: [...(had?.words ?? []), `${c.name}, ${c.text}`] });
-    }
-    const add = (room, icon, words) => room && out.set(room, { ...(out.get(room)?.label ? out.get(room) : { icon }), words: [...(out.get(room)?.words ?? []), words] });
-    for (const d of this._placed) {
-      const r = this._readings.get(d.entity);
-      if (r.missing) add(d.room, "offline", `${r.name} isn't reporting`);
-    }
-    for (const b of this._batteries) if (b.low) add(b.room, out.has(b.room) ? "offline" : "battery", `${this._readings.get(b.of).name}: battery ${b.percent}%`);
-    return out;
   }
 
   _powerTints() {
@@ -616,40 +619,8 @@ export class Home3dCard extends Editing(ControlRoomCard) {
   _say = (message) => this.cr.request("notify.toast", { message }).catch(() => {});
   _hint = (what) => () => this._say(`Press and hold to ${what}`);
 
-  /** A tap switches; what lets someone in or moves something heavy asks first; what has nothing to switch opens its menu. */
-  _tap(d, el) {
-    const work = this._works.get(d.entity);
-    if (work?.level === "busy") return;
-    if (work?.retry) return void work.retry();
-    if (d.fan && this._layer === "more") return this._openMenu({ entity: d.entity }, el); // among the equipment it is the fan as much as the light
-    const tap = tapOf(d, this.hass.states[d.entity]);
-    if (!tap) return this._openMenu({ entity: d.entity }, el);
-    if (tap.ask) return this._openMenu({ entity: d.entity, ask: true }, el);
-    this._send(d.entity, tap.to);
-  }
-
-  _tapFan(d) {
-    const work = this._works.get(d.fan);
-    if (work?.level === "busy") return;
-    if (work?.retry) return void work.retry();
-    this._send(d.fan, this._readings.get(d.fan)?.on ? "off" : "on");
-  }
-
   _toggleOpen(key) {
     this._open = this._open === key ? null : key;
-  }
-
-  _pin(entity, el) {
-    const device = this._ownerOf(entity);
-    if (device) this._tap(device, el);
-  }
-
-  /** A room's number: in the Lights view it switches the room's lights, elsewhere it leads to the room. A warning always leads to the room. */
-  _chip(room, el, warns = false) {
-    const lights = together(this._placed).filter((d) => d.room === room && d.kind === "light" && !this._readings.get(d.entity)?.missing);
-    if (this._draft || warns || this._layer !== "lights" || !lights.length) return this._draft ? this._editRoom(room) : this._pickRoom(room);
-    if (el) window.dispatchEvent(new CustomEvent("haptic", { detail: "light" }));
-    this._switchRoom(lights);
   }
 
   _switchRoom(lights) {
@@ -710,6 +681,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
 
   _pickRoom(id) {
     this._room = id;
+    if (id) this._tab = "home";
     this._open = null;
     this._menu = null;
     this._marked = null;
@@ -786,9 +758,9 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           ${LAYERS.map((l) => this._seg(l.name, this._layer === l.id, () => ((this._layer = l.id), (this._open = this._menu = null)), l.icon))}
         </div>
       </div>
-      <div class="list">${this._from && !this._draft ? html`<button type="button" class="option from" .press=${{ tap: () => this.cr.request("places.back").catch(() => {}) }}>${icon("back")}${this._from.back}</button>` : nothing}${this._draft ? this._renderEdit() : this._room ? this._renderRoom() : this._renderHome()}</div>
+      <div class="list">${this._from && !this._draft ? html`<button type="button" class="option from" .press=${{ tap: () => this.cr.request("places.back").catch(() => {}) }}>${icon("back")}${this._from.back}</button>` : nothing}${this._draft ? this._renderEdit() : html`${this._music && this._players.length ? html`<div class="tabs" role="group" aria-label="Drawer">${this._tabButton("home", "Home")}${this._tabButton("music", "Music")}</div>` : nothing}${this._tab === "music" && this._players.length ? renderMusic(this) : this._room ? this._renderRoom() : this._renderHome()}`}</div>
       ${this._menu ? renderMenu(this) : nothing}
-    </div></ha-card>`;
+    </div>${renderPlayer(this)}</ha-card>`;
   }
 
   /** The angles to look from, laid out around the house as on its drawing: the front is at the bottom. */
@@ -877,6 +849,8 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     return html`<button type="button" aria-pressed=${on} .press=${{ tap: go }}>${sign ? icon(sign) : nothing}<span>${name}</span></button>`;
   }
 
+  _tabButton = (id, name) => html`<button type="button" aria-pressed=${this._tab === id} .press=${{ tap: () => (id === "music" ? this._openMusic(this._player) : (this._tab = id)) }}>${name}</button>`;
+
   _pickLevel(id) {
     this._open = this._menu = null;
     this._level = id;
@@ -901,7 +875,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
       const temps = rooms.map((r) => roomClimate(r, here, this._readings)?.value).filter(Number.isFinite);
       const [low, high] = [Math.round(Math.min(...temps)), Math.round(Math.max(...temps))];
       return html`<div class="head"><div class="count">${temps.length ? html`<strong>${low === high ? `${low}°` : `${low}° to ${high}°`}</strong> <span>inside</span>` : html`<strong class="words">No temperatures</strong>`}</div></div>${place}
-        ${thermostats.length ? html`<ul class="devices">${thermostats.map((d) => this._renderDevice(d))}</ul>` : nothing}`;
+        ${thermostats.length ? html`<ul class="devices">${thermostats.map((d) => this._renderReading(d))}</ul>` : nothing}`;
     }
     if (this._layer === "security") {
       // One that has no place in the picture is still a way in.
@@ -971,7 +945,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           const room = this._roomName(d.room);
           const text = [r.text, room || (this._unplaced.includes(d) ? "not in the picture" : "")].filter(Boolean).join(", ");
           return html`<li data-level=${r.level}>
-            <button type="button" .press=${{ tap: (el) => this._show(d.entity, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon(r.icon)}<span>${r.name}<small>${text}</small></span></button>
+            <button type="button" .press=${{ tap: (el) => this._show(d.entity, el) }}>${icon(r.icon)}<span>${r.name}<small>${text}</small></span></button>
           </li>`;
         },
       })),
@@ -984,9 +958,7 @@ export class Home3dCard extends Editing(ControlRoomCard) {
     const levels = this._plan.levels.filter((l) => !this._level || l.id === this._level);
     const nobody = this._alarmList === "offline" || (this._alarmList === "missing" && Boolean(this._raw.alarms)); // a list that is asked for but isn't there
     const calm = !this._placed.length && !this._unplaced.length ? "No devices yet." : this._quieted.length ? "Nothing but what's quieted." : missing ? "Nothing that reports needs attention." : "Nothing needs attention.";
-    return html`
-      ${this._renderHead()}
-      ${nobody ? html`<p class="calm">${icon("alert")} Your alarm list isn't reporting, so problems may not show here.</p>` : nothing}
+    const needs = html`${nobody ? html`<p class="calm">${icon("alert")} Your alarm list isn't reporting, so problems may not show here.</p>` : nothing}
       ${rows.length
         ? html`<ul class="attention">
             ${urgent.map((x) => x.draw())}
@@ -997,14 +969,25 @@ export class Home3dCard extends Editing(ControlRoomCard) {
           </ul>`
         : nobody || !home
           ? nothing
-          : html`<p class="calm">${icon("ok")} ${calm}</p>`}
-      ${todo.length ? html`<h3>To do</h3><ul class="attention">${todo.map((c) => this._renderChore(c, true))}</ul>` : nothing}
-      ${levels.map((l) => {
-        const rooms = l.rooms.filter((r) => this._placed.some((d) => d.room === r.id && (inLayer(d, this._layer) || (this._layer === "lights" && d.kind === "temperature"))));
-        return rooms.length ? html`<h3>${l.name}</h3><ul class="rooms">${this._ranked(rooms).map((r) => this._renderRoomRow(r))}</ul>` : nothing;
-      })}
+          : html`<p class="calm">${icon("ok")} ${calm}</p>`}`;
+    const parts = {
+      summary: () => this._renderHead(),
+      attention: () => needs,
+      todo: () => (todo.length ? html`<h3>To do</h3><ul class="attention">${todo.map((c) => this._renderChore(c, true))}</ul>` : nothing),
+      talk: () => talkButton(this),
+      rooms: () =>
+        levels.map((l) => {
+          const rooms = l.rooms.filter((r) => this._placed.some((d) => d.room === r.id && (inLayer(d, this._layer) || (this._layer === "lights" && d.kind === "temperature"))));
+          return rooms.length ? html`<h3>${l.name}</h3><ul class="rooms">${this._ranked(rooms).map((r) => this._renderRoomRow(r))}</ul>` : nothing;
+        }),
+    };
+    // What is urgent shows even if its part was taken out of the drawer.
+    const list = home ? this._drawer : readDrawer(["summary", "attention", "rooms"]);
+    return html`
+      ${!list.some((x) => x.part === "attention") && urgent.length ? html`<ul class="attention">${urgent.map((x) => x.draw())}</ul>` : nothing}
+      ${list.map((x) => (x.part ? parts[x.part]() : drawEntry(this, x)))}
       <div class="foot">
-        ${missing ? html`<p>${missing} ${missing === 1 ? "device isn't" : "devices aren't"} reporting. Hollow pins mark them.</p>` : nothing}
+        ${missing ? html`<p>${missing} ${missing === 1 ? "device isn't" : "devices aren't"} reporting.</p>` : nothing}
         ${flat ? html`<p>${flat} ${flat === 1 ? "battery is" : "batteries are"} low.</p>` : nothing}
 ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => this._startEdit() }}>${icon("edit")} Edit the picture${this._unplaced.length ? ` (${this._unplaced.length} not placed)` : ""}</button>` : nothing}
       </div>`;
@@ -1068,7 +1051,6 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     const read = (d) => this._readings.get(d.entity);
     const lights = here.filter((d) => d.kind === "light");
     const on = lights.filter((d) => read(d).on).length;
-    const able = together(lights);
     let words = "";
     if (this._layer === "climate") {
       const temp = roomClimate(room, here, this._readings);
@@ -1091,7 +1073,6 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     }
     return html`<li>
       <button type="button" class="room" .press=${{ tap: () => this._pickRoom(room.id) }}><span>${room.name}</span><small>${words}</small></button>
-      ${this._layer !== "lights" ? nothing : able.length ? this._toggle(`${room.name} lights`, able.some((d) => read(d).on), () => this._switchRoom(able)) : html`<span class="gap"></span>`}
     </li>`;
   }
 
@@ -1099,39 +1080,32 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     return html`<button type="button" class="switch ${busy ? "busy" : ""}" role="switch" aria-checked=${on} aria-label=${label} ?disabled=${disabled} .press=${{ tap: go }}><i></i></button>`;
   }
 
+  /** A room's readings. What works its things is on their own cards, and on the room's. */
   _renderRoom() {
-    const here = this._placed.filter((d) => d.room === this._room);
+    const here = this._placed.filter((d) => d.room === this._room && !d.joined);
     const read = (d) => this._readings.get(d.entity);
     const level = this._levelOf(this._room);
     const alarms = [...this._alarms, ...this._quieted].filter((a) => a.room === this._room);
-    const lights = together(here).filter((d) => d.kind === "light" && !read(d).missing);
+    const lights = here.filter((d) => d.kind === "light");
     const lit = lights.filter((d) => read(d).on).length;
-    // "Everything" is what the control room's own room card turns off: lights, fans and players. Never a plug: it could be a freezer's.
-    const all = together(here).filter((d) => ["light", "fan", "media"].includes(d.kind) && read(d).on);
-    // What this view is about comes first.
-    const layers = [...LAYERS].sort((a, b) => (b.id === this._layer) - (a.id === this._layer)).filter((l) => l.id !== "power" || this._layer === "power");
-    const shown = new Set();
     const watts = roomWatts(here, this._readings);
+    const temp = roomClimate({ id: this._room, ...level?.rooms.find((r) => r.id === this._room) }, here, this._readings);
+    // Without the picture there are no dots: then everything is here. Else what has no dot, and what is silent.
+    const list = here.filter((d) => this._noView || read(d).missing || (["temperature", "power"].includes(d.kind) ? here.filter((x) => x.kind === d.kind).length > 1 : !worked(d) || ["climate", "lock", "garage", "door", "machine"].includes(d.kind)));
+    const chores = this._chores.filter((c) => c.room === this._room);
+    const metric = (name, value) => html`<div class="metric"><span>${name}</span><b>${value}</b></div>`;
     return html`
       <div class="head room-head">
         <button type="button" class="tool" aria-label="Back to the whole home" .press=${{ tap: () => this._pickRoom(null) }}>${icon("back")}</button>
-        <div><h2>${this._roomName(this._room)}</h2><small>${[level?.name, watts !== null && watts >= 1 ? wattText(watts) : ""].filter(Boolean).join(", ")}</small></div>
+        <div><h2>${this._roomName(this._room)}</h2><small>${level?.name}</small></div>
       </div>
-      ${lights.length || all.length
-        ? html`<div class="pair room-acts">
-            ${lights.length ? this._pressButton(lit ? "Lights off" : "Lights on", { tap: () => (lit ? this._allOff(lights) : this._lightsOn(lights)) }) : nothing}
-            ${all.length > lit ? this._pressButton("Hold: everything off", { hold: () => this._allOff(all), confirm: true, tap: this._hint("turn off the lights, fans and players here") }) : nothing}
-          </div>`
-        : nothing}
       ${alarms.length ? html`<ul class="attention">${alarms.map((a) => this._renderAlarm(a, false))}</ul>` : nothing}
-      ${this._chores.some((c) => c.room === this._room) ? html`<h3>To do</h3><ul class="attention">${this._chores.filter((c) => c.room === this._room).map((c) => this._renderChore(c, false))}</ul>` : nothing}
-      ${here.length
-        ? layers.map((layer) => {
-            const list = here.filter((d) => inLayer(d, layer.id) && !d.joined && !shown.has(d.entity));
-            for (const d of list) shown.add(d.entity);
-            return list.length ? html`<h3>${layer.name}</h3><ul class="devices">${list.map((d) => this._renderDevice(d))}</ul>` : nothing;
-          })
-        : html`<p class="calm">Nothing is placed in this room yet.</p>`}
+      ${chores.length ? html`<h3>To do</h3><ul class="attention">${chores.map((c) => this._renderChore(c, false))}</ul>` : nothing}
+      ${temp ? metric("Temperature", `${Math.round(temp.value * 10) / 10}°`) : nothing}
+      ${lights.length ? metric("Lights on", `${lit} of ${lights.length}`) : nothing}
+      ${watts !== null ? metric("Power", wattText(watts)) : nothing}
+      ${list.length ? html`<ul class="devices">${list.map((d) => this._renderReading(d))}</ul>` : nothing}
+      ${here.length ? html`<button type="button" class="wide-act" .press=${{ tap: (el) => this._openMenu({ room: this._room }, el) }}>${icon("light")}<span>Whole room<small>Lights, brightness and everything off</small></span></button>` : html`<p class="calm">Nothing is placed in this room yet.</p>`}
       ${this._renderFixtures(level)}`;
   }
 
@@ -1150,34 +1124,14 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     );
   }
 
-  /** One device: tap its line for what it usually does, hold it for its menu. */
-  _renderDevice(d) {
+  /** One device's reading. Pressing it opens its card, as its dot does. */
+  _renderReading(d) {
     const r = this._readings.get(d.entity);
     const work = this._works.get(d.entity);
-    const busy = work?.level === "busy";
-    const state = this.hass.states[d.entity];
-    const tap = tapOf(d, state);
-    const target = d.kind === "climate" && abilities(d, state).find((c) => c.id === "target");
-    const toggles = tap && !tap.ask && ["on", "off"].includes(tap.to) && domainOf(d.entity) !== "media_player";
-    const timer = this._timer(d.entity);
     const battery = this._batteries.find((b) => b.of === d.entity && b.low);
-    const fan = d.fan && this._readings.get(d.fan);
-    const spin = this._works.get(d.fan);
-    const text = !work && spin ? `Fan: ${spin.text}` : work ? `${work.text}${work.retry ? ", tap to try again" : ""}` : [r.text, timer ? `off at ${this._clock(Date.parse(timer.at))}` : "", battery ? `battery ${battery.percent}%` : ""].filter(Boolean).join(", ");
+    const text = work?.text ?? [r.text, battery ? `battery ${battery.percent}%` : ""].filter(Boolean).join(", ");
     return html`<li data-level=${work?.level === "warning" ? "warning" : r.level} class="${r.missing ? "missing" : ""} ${this._menu?.entity === d.entity ? "open" : ""} ${this._marked === d.entity ? "spot" : ""}">
-      <button type="button" class="what" title=${tap ? `Tap: ${tap.label.toLowerCase()}. Hold: more` : "Tap for more"} .press=${{ tap: (el) => this._tap(d, el), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>
-        ${icon(r.icon)}<span>${r.name}<small>${text}</small></span>
-      </button>
-      ${fan && !fan.missing ? html`<button type="button" class="tool spin ${fan.on ? "on" : ""}" title="Fan" aria-label="${r.name}: fan" aria-pressed=${fan.on} ?disabled=${spin?.level === "busy"} .press=${{ tap: () => this._tapFan(d), hold: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon("fan")}</button>` : nothing}
-      ${target
-        ? html`<span class="step">
-            <button type="button" class="tool" aria-label="Lower ${r.name}" .press=${{ tap: () => this._setTarget(`${d.entity} target`, d.entity, target, -1) }}>${icon("minus")}</button><b>${this._targets?.get(`${d.entity} target`) ?? target.now}°</b>
-            <button type="button" class="tool" aria-label="Raise ${r.name}" .press=${{ tap: () => this._setTarget(`${d.entity} target`, d.entity, target, 1) }}>${icon("plus")}</button></span>`
-        : toggles
-          ? this._toggle(r.name, r.on, () => this._tap(d), r.missing, busy)
-          : tap
-            ? this._pressButton(`${tap.label}${tap.ask ? "…" : ""}`, { tap: (el) => this._tap(d, el) })
-            : nothing}
+      <button type="button" class="what" .press=${{ tap: (el) => this._openMenu({ entity: d.entity }, el) }}>${icon(r.icon)}<span>${r.name}<small>${text}</small></span></button>
     </li>`;
   }
 
@@ -1213,6 +1167,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       --h3-cut: color-mix(in srgb, var(--h3-ink) 42%, var(--h3-card));
       --h3-leaf: color-mix(in srgb, var(--h3-ink) 30%, var(--h3-card));
       --h3-lit: #ffcf7d;
+      --h3-dot: #35d6f4;
       display: block;
       height: 100%;
       color: var(--h3-ink);
@@ -1222,7 +1177,8 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     * { box-sizing: border-box; }
     ha-card {
       container: home / size;
-      display: block;
+      display: flex;
+      flex-direction: column;
       height: 100%;
       min-height: 480px;
       overflow: hidden;
@@ -1243,7 +1199,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .nav div { display: grid; border-radius: 12px; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
     .how { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 140px); margin: 0; padding: 7px 13px; border-radius: 10px; background: var(--h3-ink); color: var(--h3-card); font-size: 14px; text-align: center; text-wrap: balance; pointer-events: none; }
     .list { flex: 0 0 340px; overflow-y: auto; padding: 16px 20px 24px; border-inline-start: 1px solid var(--h3-line); overscroll-behavior: contain; }
-    .frame { display: flex; width: 100%; height: 100%; }
+    .frame { position: relative; display: flex; flex: 1 1 0; min-height: 0; width: 100%; }
     @container home (max-width: 760px) {
       .frame { flex-direction: column; }
       .picture { flex: 1 1 58%; }
@@ -1309,62 +1265,47 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .pin span { display: flex; align-items: center; justify-content: center; gap: 2px; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 14px; background: color-mix(in srgb, var(--h3-card) 86%, var(--h3-ink)); color: var(--h3-ink); box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); }
     .pin svg { width: 18px; height: 18px; fill: currentColor; }
     .pin.light svg { width: 21px; height: 21px; }
-    .spin { color: var(--h3-soft); }
-    .spin.on { color: var(--cr-advisory); }
-    /* The lamp, lock or door itself is what is pressed (view/models.js): its button stays for the keyboard and for something to say. */
-    .pin.bare { pointer-events: none; }
-    .pin.bare:not([data-say]):not(:focus-visible) span { opacity: 0; }
-    .pin.bare[data-say] { pointer-events: auto; }
-    .pin.bare[data-work="busy"] { pointer-events: none; }
+    /* A dot over everything that can be worked; symbols are only for editing. It is as easy to hit as its neighbours allow. */
+    .pin.dot { width: var(--hit, 40px); min-width: 0; height: var(--hit, 40px); }
+    .pin.dot svg, .pin.dot b { display: none; }
+    .pin.dot span, .pin.dot.missing span { box-sizing: border-box; min-width: 0; width: var(--dot, 14px); height: var(--dot, 14px); padding: 0; border: max(1.5px, calc(var(--dot, 14px) * 0.18)) solid var(--h3-dot); background: rgb(8 20 26 / 0.45); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35), 0 0 8px color-mix(in srgb, var(--h3-dot) 55%, transparent); transition: transform 0.12s; }
+    .pin.dot.on span { background: #fff; }
+    .pin.dot.missing { --h3-dot: #9aa3a8; }
+    .pin.dot[data-level="warning"], .pin.dot[data-work="warning"] { --h3-dot: var(--cr-warning); }
+    .pin.dot[data-level="alarm"] { --h3-dot: var(--cr-alarm); }
+    .pin.dot:hover span, .pin.dot.picked span { transform: scale(1.45); outline: none; }
+    .pin.dot:focus-visible { outline: none; }
+    .pin.dot:focus-visible span { outline: 2px solid var(--h3-ink); outline-offset: 2px; }
     .pin b { font-size: 13px; font-weight: 600; padding-inline-end: 3px; }
     .pin b:empty { display: none; }
-    .pin.light.on span { background: var(--glow, var(--h3-lit)); color: #2a2110; }
-    .pin.missing span { background: none; box-shadow: none; border: 1.5px dashed var(--h3-soft); color: var(--h3-soft); }
-    .pin[data-level="advisory"] span { background: var(--cr-advisory); color: #fff; }
-    .pin[data-level="warning"] span { background: var(--cr-warning); color: #1d1600; }
-    .pin[data-level="alarm"] span { background: var(--cr-alarm); color: #fff; }
+    .pin:not(.dot).light.on span { background: var(--glow, var(--h3-lit)); color: #2a2110; }
+    .pin:not(.dot).missing span { background: none; box-shadow: none; border: 1.5px dashed var(--h3-soft); color: var(--h3-soft); }
+    .pin:not(.dot)[data-level="advisory"] span { background: var(--cr-advisory); color: #fff; }
+    .pin:not(.dot)[data-level="warning"] span { background: var(--cr-warning); color: #1d1600; }
+    .pin:not(.dot)[data-level="alarm"] span { background: var(--cr-alarm); color: #fff; }
     .pin.placing { cursor: grab; }
     .pin.picked { z-index: 2; }
     .pin.picked span { outline: 2.5px solid var(--h3-accent); outline-offset: 2px; }
     .pin[data-holding] span, .pin:active span { transform: scale(0.92); }
     .pin[data-work="busy"] span { animation: working 0.9s ease-in-out infinite alternate; }
-    .pin[data-work="warning"] span { background: var(--cr-warning); color: #1d1600; }
+    .pin:not(.dot)[data-work="warning"] span { background: var(--cr-warning); color: #1d1600; }
     @keyframes working { to { opacity: 0.35; } }
     .pin.held { cursor: grabbing; z-index: 2; }
     .pin.held span { outline: 2px solid var(--h3-accent); }
     .chip { min-width: 40px; height: 40px; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--h3-ink); }
-    .chip::before { content: ""; position: absolute; width: 26px; height: 26px; border-radius: 13px; z-index: -1; background: color-mix(in srgb, var(--h3-card) 80%, var(--h3-ink)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); }
+    .chip { padding: 0 8px; }
+    .chip::before { content: ""; position: absolute; inset: 7px 0; border-radius: 13px; z-index: -1; background: color-mix(in srgb, var(--h3-card) 80%, var(--h3-ink)); box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); }
     .sign { position: absolute; left: 0; top: 0; pointer-events: auto; min-height: 40px; padding: 0 12px; border-radius: 12px; font-size: 14px; font-weight: 500; white-space: nowrap; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
     .sign[hidden] { display: none; }
     .sign[data-side="right"]::after { content: " \\2192"; }
     .sign[data-side="left"]::before { content: "\\2190 "; }
-    .fixture { position: absolute; left: 0; top: 0; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--h3-pale, #c9cdd0); color: var(--h3-pale, #c9cdd0); background: rgb(0 0 0 / 0.45); pointer-events: auto; }
-    .fixture svg { width: 14px; height: 14px; fill: currentColor; }
-    button.fixture { padding: 0; }
-    button.fixture::after { content: ""; position: absolute; inset: -10px; } /* easier to hit than it looks */
-    .fixture.on { background: var(--h3-lit); color: #2a2110; }
-    .fixture[hidden] { display: none; }
-    .chip.quiet { font-size: 0; }
-    .chip.quiet::before { width: 12px; height: 12px; }
-    .chip.on { color: #2a2110; }
-    .chip.on::before { background: var(--h3-lit); }
-    .chip[data-level="advisory"] { color: #fff; }
-    .chip[data-level="advisory"]::before { background: var(--cr-advisory); }
-    .chip[data-level="alarm"] { color: #fff; }
-    .chip[data-level="alarm"]::before { background: var(--cr-alarm); }
-    .chip.wide { padding: 0 8px; }
-    .chip.wide::before { inset: 7px 0; width: auto; height: auto; }
-    .pin.running span { box-shadow: 0 0 0 2px var(--cr-advisory); }
-    .pin.moved span { background: var(--cr-advisory); color: #fff; }
+    .pin.placing.running span { box-shadow: 0 0 0 2px var(--cr-advisory); }
+    .pin.placing.moved span { background: var(--cr-advisory); color: #fff; }
     .beacon { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 11px 0 9px; border-radius: 12px; font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--mark, var(--h3-soft)); color: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / 0.4); z-index: 1; }
     .beacon::after { content: ""; position: absolute; top: 100%; left: 50%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--mark, var(--h3-soft)); }
     .beacon[hidden] { display: none; }
     .beacon svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
     .beacon[data-level="warning"] { color: #1d1600; }
-    .beacon[data-level="advisory"] { min-height: 32px; padding: 0 9px 0 7px; font-size: 13px; }
-    .beacon[data-level="service"] { min-height: 30px; padding: 0 7px; background: color-mix(in srgb, var(--h3-card) 80%, var(--h3-ink)); color: var(--h3-ink); --mark: color-mix(in srgb, var(--h3-card) 80%, var(--h3-ink)); }
-    .beacon[data-level="service"] span:empty { display: none; }
-    .beacon[data-level="advisory"], .beacon[data-level="advisory"]::after { --mark: var(--cr-advisory); }
     .beacon[data-level="warning"] { --mark: var(--cr-warning); }
     .beacon[data-level="alarm"] { --mark: var(--cr-alarm); }
     /* On a wall: the picture and a clock, over everything Home Assistant draws around the card. */
@@ -1377,9 +1318,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .clock strong { font-size: clamp(52px, 9cqh, 96px); line-height: 1.05; font-weight: 500; color: var(--h3-ink); font-variant-numeric: tabular-nums; }
     .wall.idle .picture:has(.clock[data-night]) { filter: brightness(0.55); }
     @container home (max-width: 760px) {
-      .beacon[data-level="service"] span, .beacon[data-level="advisory"] span { display: none; }
-      .beacon[data-level="service"], .beacon[data-level="advisory"] { padding: 0 6px; }
-      .sky span { display: none; }
+          .sky span { display: none; }
     }
     .sky { position: absolute; left: 12px; bottom: 72px; display: flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 12px 0 10px; border-radius: 12px; font-size: 14px; font-weight: 500; background: color-mix(in srgb, var(--h3-card) 88%, var(--h3-ink)); }
     @container home (max-width: 760px) { .nav { right: 8px; } .how { bottom: auto; top: 62px; font-size: 13px; } .stand-in ~ .how, .how:has(~ .stand-in) { top: 96px; } }
@@ -1448,7 +1387,7 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
     .pair { display: flex; flex-wrap: wrap; gap: 8px; }
     textarea { width: 100%; margin-top: 10px; font: 13px/1.4 monospace; color: inherit; background: var(--h3-fill); border: 0; border-radius: 8px; padding: 10px; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-  `, menuStyles, editStyles];
+  `, menuStyles, editStyles, musicStyles, drawerStyles, talkStyles];
 }
 
 const VIEW_NAMES = { rearLeft: "Rear left", rear: "Rear", rearRight: "Rear right", top: "Top down", frontLeft: "Front left", front: "Front", frontRight: "Front right", free: "Free drag" };

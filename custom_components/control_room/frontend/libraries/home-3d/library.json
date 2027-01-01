@@ -1,7 +1,7 @@
 {
   "id": "home-3d",
   "name": "Home in 3D",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "A 3D model of the home, drawn from its floor plans, with its lights and other devices in place.",
   "author": "ToolAndDieGuy",
   "entry": "index.js",
@@ -9,7 +9,7 @@
     {
       "type": "home-3d-card",
       "name": "Home in 3D",
-      "description": "The home as a 3D model: tap a light to switch it, hold it for its menu, tap a room for everything in it, and see alarms, doors and running equipment where they are.",
+      "description": "The home as a 3D model: a dot over everything that can be worked opens its own card, with music, speaking live to the rooms, and alarms, doors and running equipment where they are.",
       "center": { "label": "3D home" }
     }
   ],
@@ -23,6 +23,16 @@
     "alarms.quiet",
     "alarms.unquiet",
     "history.states",
+    "history.trend",
+    "music.search",
+    "music.library",
+    "talk.can",
+    "talk.start",
+    "talk.stop",
+    "cards.host",
+    "cards.editor",
+    "cards.catalog",
+    "cards.preview",
     "home.state",
     "journal.add",
     "nav.openHA",
@@ -32,7 +42,8 @@
   ],
   "listens": [
     "home.changed",
-    "places.changed"
+    "places.changed",
+    "talk.changed"
   ],
   "enabled": true
 }

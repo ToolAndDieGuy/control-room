@@ -19,6 +19,7 @@ export default defineModule({
     "ha.user",
     "ha.titles",
     "ha.subscribe",
+    "ha.sendBinary",
     "ha.subscribeTemplate",
     "ha.renderTemplate",
     "ha.waitFor",
@@ -114,6 +115,11 @@ export default defineModule({
           if (!message?.type || typeof onMessage !== "function")
             throw new CRError(ERR.INVALID, "ha.subscribe needs a message and onMessage");
           return ha((h) => h.connection.subscribeMessage(onMessage, message)).then((unsubscribe) => ({ unsubscribe }));
+        },
+        // sound for a command that asked for it: the first byte is the number that command gave
+        "ha.sendBinary": ({ data } = {}) => {
+          if (!(data instanceof Uint8Array)) throw new CRError(ERR.INVALID, "ha.sendBinary needs bytes");
+          return ha((h) => h.connection.socket.send(data));
         },
         // Resolves with the entity once `test(state)` says yes, or null after `timeout` ms. `onChange` hears every change.
         "ha.waitFor": ({ entityId, test, timeout = 8000, onChange } = {}) => {

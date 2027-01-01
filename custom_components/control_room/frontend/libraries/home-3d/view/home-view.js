@@ -8,7 +8,7 @@ import { ICONS } from "./icons.js";
 import { Effects } from "./effects.js";
 import { Moves } from "./moves.js";
 import { sunbeams } from "./sun.js";
-import { inLayer, roomClimate, roomWatts, wattText } from "./devices.js";
+import { inLayer, roomClimate, roomWatts, wattText, worked } from "./devices.js";
 
 const MAX_LIGHTS = 10; // per room, and again for all of outdoors
 const GAP = 9; // feet between two levels laid side by side
@@ -129,7 +129,7 @@ const write = (el, text) => {
 };
 
 export class HomeView {
-  /** `on`: {pin(entity, el), hold(entity, el), chip(room, el), chipHold(room, el), alarm(room), room(id|null), moved(entity, place), touched(yes), shown()}
+  /** `on`: {pin(entity, el), alarm(room), room(id|null), moved(entity, place), touched(yes), shown()}
    *  `el` is what was pressed, or for something in the model itself a stand-in with only getBoundingClientRect(). */
   constructor(host, on) {
     this.host = host;
@@ -188,23 +188,10 @@ export class HomeView {
   /** The model itself: tap a door, a fan or a machine to work it, or the floor to see the room; hold any of them for its menu. */
   pointing() {
     const spot = (x, y) => ({ getBoundingClientRect: () => ({ left: x - 14, right: x + 14, top: y - 14, bottom: y + 14 }) });
-    const cancel = () => clearTimeout(this.press?.timer);
     this.canvas.addEventListener("pointerdown", (e) => {
-      cancel();
       const [x, y] = [e.clientX, e.clientY];
       this.press = { x, y, held: false };
       if (!e.isPrimary || e.button) return void (this.press.held = true); // a second finger or another button turns the picture
-      this.press.timer = setTimeout(() => {
-        if (this.controls.dragging) return;
-        const thing = this.thingAt(x, y);
-        const room = thing ? null : this.floorAt(x, y)?.room.id;
-        if (!thing && !room) return;
-        this.press.held = true;
-        this.controls.release();
-        window.dispatchEvent(new CustomEvent("haptic", { detail: "medium" }));
-        if (thing) this.on.hold(thing, spot(x, y));
-        else this.on.chipHold(room, spot(x, y));
-      }, 500);
     });
     this.canvas.addEventListener("pointermove", (e) => {
       if (e.pointerType === "mouse" && !e.buttons) {
@@ -215,10 +202,8 @@ export class HomeView {
         });
         this.over = [x, y];
       }
-      if (this.press && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 6) cancel();
     });
     this.canvas.addEventListener("pointerleave", () => this.levels && this.colors.accent && this.point(null));
-    for (const type of ["pointerup", "pointercancel"]) this.canvas.addEventListener(type, cancel);
     this.canvas.addEventListener("click", (e) => {
       if (!this.press || this.press.held || Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > 6) return;
       const thing = this.thingAt(e.clientX, e.clientY);
@@ -228,15 +213,7 @@ export class HomeView {
     });
   }
 
-  /** A symbol held down, unless the picture is being moved with it. */
-  held(open) {
-    if (this.controls.dragging) return;
-    this.controls.release();
-    open();
-  }
-
   destroy() {
-    clearTimeout(this.press?.timer);
     cancelAnimationFrame(this.frame);
     this.frame = null;
     this.gone = true;
@@ -543,27 +520,24 @@ export class HomeView {
       pin.dataset.entity = d.entity;
       pin.innerHTML = `<span><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><b></b></span>`;
       pin.addEventListener("pointerdown", (e) => this.placing && this.drag(e, d.entity));
-      pin.press = { tap: (el) => this.on.pin(d.entity, el), hold: (el) => this.held(() => this.on.hold(d.entity, el)) };
+      pin.press = { tap: (el) => this.on.pin(d.entity, el) };
       this.overlay.append(pin);
       this.pins.set(d.entity, pin);
     }
+    // A lamp that follows an entity, and every further lamp on a switch, has a dot that opens the same card.
     for (const { mark } of this.fixtures) mark.remove();
-    this.fixtures = (editing ? [] : this.levels).flatMap(({ level, group }) =>
-      level.fixtures.map(({ at, name, entity, fan, icon }) => {
-        // One that follows an entity works it; the others have nothing to press.
-        const mark = document.createElement(entity ? "button" : "span");
-        mark.className = "fixture";
-        mark.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[icon] ?? ICONS[fan ? "fanLight" : "light"]}"/></svg>`;
-        if (entity) {
-          mark.type = "button";
-          mark.setAttribute("aria-label", name);
-          mark.press = { tap: (el) => this.on.pin(entity, el), hold: (el) => this.held(() => this.on.hold(entity, el)) };
-        }
-        mark.title = name;
-        this.overlay.append(mark);
-        return { mark, at, group, entity, room: roomAt(level, at)?.id };
-      }),
+    const extra = (entity, name, at, level, room, key) => {
+      const mark = document.createElement("button");
+      Object.assign(mark, { type: "button", className: "pin dot", title: name, press: { tap: (el) => this.on.pin(entity, el) } });
+      mark.setAttribute("aria-label", name);
+      mark.innerHTML = "<span></span>";
+      this.overlay.append(mark);
+      return { mark, at, level, entity, room, key };
+    };
+    this.fixtures = editing ? [] : this.levels.flatMap(({ level }) =>
+      level.fixtures.flatMap(({ at, name, entity }, i) => (entity ? [extra(entity, name, [...at, 7.5], level.id, roomAt(level, at)?.id, `fixture:${level.id}:${i}`)] : [])),
     );
+    if (!editing) for (const d of devices) if (d.dot !== false) for (const [i, at] of (d.also ?? []).entries()) this.fixtures.push(extra(d.entity, this.readings?.get(d.entity)?.name ?? d.entity, [at[0], at[1], at[2] ?? d.at[2]], d.level, d.room, `${d.entity}#${i + 1}`));
     for (const chip of this.chips.values()) chip.remove();
     this.chips.clear();
     for (const sign of this.signs.values()) sign.remove();
@@ -572,7 +546,7 @@ export class HomeView {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "chip";
-      chip.press = { tap: (el) => this.on.chip(room.id, el, el.dataset.warns === "1"), hold: (el) => this.held(() => this.on.chipHold(room.id, el)) };
+      chip.press = { tap: () => this.on.room(room.id) };
       this.overlay.append(chip);
       this.chips.set(room.id, chip);
       if (!room.away) continue;
@@ -587,14 +561,14 @@ export class HomeView {
   }
 
   /** `readings`: entity -> reading. `tints`: room id -> {color, by} for the climate layer. */
-  update({ readings, day, layer, focus, placing, tints, colors, alarms = [], service = new Map(), weather = null, sun = null, props = [], still = false, works = new Map(), picked = null, symbols = false }) {
+  update({ readings, day, layer, focus, placing, tints, colors, alarms = [], weather = null, sun = null, props = [], still = false, works = new Map(), picked = null, symbols = false }) {
     const moved = focus.level !== this.focus.level || focus.room !== this.focus.room;
     this.still = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     day *= 1 - 0.3 * (weather?.cloud ?? 0);
     Object.assign(this, { readings, day, layer, focus, placing, colors, works, picked, symbols });
     this.effects.update({ readings, day, colors, weather, still: this.still });
     this.sky.value.set(weather?.cloud ?? 0, weather?.fog ?? 0, weather?.snow ? 1 : 0);
-    this.setAlarms(alarms, service);
+    this.setAlarms(alarms);
     this.setSun(sun);
     this.setProps(props);
 
@@ -615,7 +589,13 @@ export class HomeView {
         const key = !room || (room.outdoor && !room.away) ? `outside:${level.id}` : room.id;
         lit.set(key, [...(lit.get(key) ?? []), { d: { at: [...f.at, 7] }, r: { color: r.color ?? [1, 0.84, 0.62], brightness: r.brightness ?? 1 } }]);
       }
-    for (const { mark, entity } of this.fixtures) mark.classList.toggle("on", Boolean(entity && readings.get(entity)?.on));
+    for (const { mark, entity } of this.fixtures) {
+      const r = readings.get(entity);
+      mark.classList.toggle("on", Boolean(r?.on));
+      mark.classList.toggle("missing", Boolean(r?.missing));
+      mark.classList.toggle("picked", entity === picked);
+      mark.dataset.work = works.get(entity)?.level ?? "";
+    }
     const apply = (material, list = []) => {
       const { lights, glow } = material.uniforms;
       // Past the limit the rest share the last slots' brightness, so a bright room still looks bright.
@@ -750,11 +730,11 @@ export class HomeView {
   }
 
   /** One marker a room for what's wrong in it: the worst one's name, and how many there are. */
-  setAlarms(alarms, service) {
+  setAlarms(alarms) {
     this.troubles = new Map();
-    const order = { alarm: 0, warning: 1, advisory: 2 };
+    const order = { alarm: 0, warning: 1 }; // what is only good to know is in the list
     for (const a of alarms) {
-      if (!this.rooms.has(a.room)) continue;
+      if (!this.rooms.has(a.room) || !(a.level in order)) continue;
       const t = this.troubles.get(a.room);
       if (!t) this.troubles.set(a.room, { level: a.level, at: a.at, first: a, count: 1 });
       else {
@@ -762,9 +742,6 @@ export class HomeView {
         if (order[a.level] < order[t.level]) Object.assign(t, { level: a.level, at: a.at, first: a });
       }
     }
-    // Where nothing is wrong but something needs a hand, a small grey marker.
-    for (const [id, { icon, words, label, at = null }] of service)
-      if (this.rooms.has(id) && !this.troubles.has(id)) this.troubles.set(id, { level: "service", at, icon, words, label, count: words.length });
     for (const [id, el] of this.beacons)
       if (!this.troubles.has(id)) {
         el.remove();
@@ -777,19 +754,11 @@ export class HomeView {
         el.type = "button";
         el.className = "beacon";
         el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS.alert}"/></svg><span></span>`;
-        const go = () => (this.troubles.get(id)?.first ? this.on.alarm(id) : this.on.room(id));
-        el.press = { tap: go, hold: go };
+        el.press = { tap: () => this.on.alarm(id) };
         this.overlay.append(el);
         this.beacons.set(id, el);
       }
       el.dataset.level = t.level;
-      el.querySelector("path").setAttribute("d", ICONS[t.icon ?? "alert"]);
-      if (!t.first) {
-        write(el.querySelector("span"), t.label ?? (t.count > 1 ? t.count : ""));
-        el.title = `${this.rooms.get(id).room.name}: ${t.words.join(", ")}`;
-        el.setAttribute("aria-label", el.title);
-        continue;
-      }
       write(el.querySelector("span"), `${t.first.system}${t.count > 1 ? ` +${t.count - 1}` : ""}`);
       const label = `${this.rooms.get(id).room.name}, ${t.level}: ${t.first.system}, ${t.first.message}${t.count > 1 ? ` and ${t.count - 1} more` : ""}`;
       el.title = label;
@@ -804,8 +773,6 @@ export class HomeView {
       const r = this.readings.get(d.entity);
       if (!pin || !r) continue;
       pin.querySelector("path").setAttribute("d", ICONS[r.icon] ?? ICONS.sensor);
-      const value = r.missing ? "" : this.layer === "power" ? (Number.isFinite(r.watts) ? wattText(r.watts) : "") : d.kind === "temperature" || d.kind === "climate" ? (Number.isFinite(r.value) ? `${Math.round(r.value)}°` : "") : "";
-      write(pin.querySelector("b"), value);
       pin.classList.toggle("on", r.on);
       pin.classList.toggle("light", d.kind === "light");
       pin.classList.toggle("running", Boolean(r.running || r.fan?.on || (d.kind === "fan" && r.on)));
@@ -815,11 +782,7 @@ export class HomeView {
       pin.classList.toggle("picked", d.entity === this.picked);
       pin.dataset.work = (this.works.get(d.entity) ?? this.works.get(d.fan))?.level ?? "";
       pin.dataset.level = r.level;
-      // With the thing itself in the picture its symbol only comes for something to say: a value, a warning, a wait.
-      const bare = !this.symbols && !this.placing;
-      pin.classList.toggle("bare", bare);
-      const say = value || r.missing || r.level === "warning" || r.level === "alarm" || pin.dataset.work;
-      pin.toggleAttribute("data-say", Boolean(bare && say));
+      pin.classList.toggle("dot", !this.placing); // symbols are only for editing, to tell them apart
       const label = `${r.name}: ${this.works.get(d.entity)?.text ?? r.text}`;
       pin.title = label;
       pin.setAttribute("aria-label", label);
@@ -828,37 +791,30 @@ export class HomeView {
     for (const [id, chip] of this.chips) {
       const here = this.devices.filter((d) => d.room === id);
       const { room } = this.rooms.get(id);
-      const { text, on, level, warns } = this.summary(room, here, Boolean(this.troubles.get(id)?.first));
+      const text = this.summary(room, here);
       write(chip, text);
-      chip.classList.toggle("on", on);
-      chip.classList.toggle("quiet", text === "0");
-      chip.classList.toggle("wide", text.length > 3);
-      chip.dataset.level = level;
       chip.dataset.empty = text === "" ? "1" : "";
-      chip.dataset.warns = warns ? "1" : ""; // then it leads to what is wrong, and switches nothing
-      const { name } = room;
-      chip.title = warns ? `${name}: ${warns}` : name;
-      chip.setAttribute("aria-label", warns ? `${name}: ${warns}` : text ? `${name}: ${text}` : name);
+      chip.title = text ? `${room.name}: ${text}` : room.name;
+      chip.setAttribute("aria-label", chip.title);
     }
   }
 
-  summary(room, devices, marked) {
-    const read = (d) => this.readings.get(d.entity);
-    const alarm = devices.map(read).find((r) => r?.level === "alarm" || r?.level === "warning");
-    if (alarm && !marked) return { text: "!", on: false, level: alarm.level, warns: `${alarm.name}, ${alarm.text}` };
-    const mine = devices.filter((d) => inLayer(d, this.layer));
-    if (!mine.length) return { text: "", on: false, level: "normal" };
+  /** A room's number in the views that are about one. */
+  summary(room, devices) {
     if (this.layer === "climate") {
       const t = roomClimate(room, devices, this.readings);
-      return { text: t ? `${Math.round(t.value)}°` : "", on: false, level: "normal" };
+      return t ? `${Math.round(t.value)}°` : "";
     }
     if (this.layer === "power") {
       const w = roomWatts(devices, this.readings);
-      return { text: w === null ? "" : wattText(w), on: false, level: "normal" };
+      return w === null ? "" : wattText(w);
     }
-    const on = mine.filter((d) => read(d)?.on).length;
-    const open = mine.some((d) => read(d)?.level === "advisory");
-    return { text: String(on), on: on > 0 && !open, level: open ? "advisory" : "normal" };
+    return "";
+  }
+
+  /** Does it have a dot in this view? Only what can be worked has one; Home shows them all. */
+  dotted(d) {
+    return worked(d) && (this.layer === "lights" || inLayer(d, this.layer));
   }
 
   // ---- looking ----
@@ -1116,7 +1072,6 @@ export class HomeView {
   }
 
   placePins() {
-    // Close up, every device has its own pin; from far away one chip a room, so nothing overlaps.
     const target = this.controls.target;
     const distance = this.camera.position.distanceTo(target);
     const perFoot = this.height / (2 * distance * Math.tan((this.camera.fov * Math.PI) / 360));
@@ -1126,34 +1081,33 @@ export class HomeView {
       if (s.seen) el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -50%)`;
     };
     this.enlarge(perFoot);
+    this.overlay.style.setProperty("--dot", `${Math.max(8, Math.min(14, 5 + perFoot)).toFixed(1)}px`); // smaller from far away, so they don't cover what they are on
     const spots = [];
     // In a room only its own devices, so nothing next door is pressed by mistake.
-    const other = (d) => this.focus.room && !this.placing && d.room !== this.focus.room;
-    for (const d of this.devices) {
-      const pin = this.pins.get(d.entity);
-      if (!pin) continue;
+    const other = (room) => this.focus.room && !this.placing && room !== this.focus.room;
+    const spot = (el, d, key) => {
       const group = this.levels.find((l) => l.level.id === d.level)?.group;
-      const r = this.readings.get(d.entity);
-      const urgent = r && (r.level === "alarm" || r.level === "warning");
-      if (!group?.visible || other(d) || this.hiddenAway(d.room) || !(near && (inLayer(d, this.layer) || (d.fan && this.layer === "more") || urgent || (this.placing && this.focus.room === d.room)))) {
-        pin.hidden = true;
-        continue;
-      }
-      const model = !this.placing && this.models.get(`${d.entity}#0`);
-      const s = model ? this.middleOf(model) : this.toScreen([d.at[0], d.at[1], d.opening && !this.placing && !this.symbols ? 2 : Math.min(d.at[2], this.plan.cut)], group); // a door is pressed in its middle
-      if (s.seen && pin.classList.contains("bare") && !pin.hasAttribute("data-say")) put(pin, s);
-      else if (s.seen) spots.push({ pin, s, x: s.x, y: s.y, half: (pin.textContent ? 24 : 15) });
-      else pin.hidden = true;
-    }
-    if (!this.placing) apart(spots);
-    for (const { pin, s } of spots) put(pin, s);
-    for (const { mark, at, group, room } of this.fixtures) {
-      if (this.symbols && near && group.visible && this.layer === "lights" && !(this.focus.room && room !== this.focus.room)) put(mark, this.toScreen([...at, this.plan.cut], group));
-      else mark.hidden = true;
+      const model = !this.placing && this.models.get(key);
+      const wanted = this.placing ? near && (inLayer(d, this.layer) || (d.fan && this.layer === "more") || this.focus.room === d.room) : d.dotted;
+      const s = group?.visible && !other(d.room) && !this.hiddenAway(d.room) && wanted && (model && this.seen(model.object) ? this.middleOf(model) : this.toScreen([d.at[0], d.at[1], d.opening && !this.placing ? 2 : this.symbols ? d.at[2] : Math.min(d.at[2], this.plan.cut)], group)); // a door is pressed in its middle
+      if (s?.seen) spots.push({ el, s, x: s.x, y: s.y, half: this.placing ? 15 : 7 });
+      else el.hidden = true;
+    };
+    for (const d of this.devices) if (this.pins.has(d.entity)) spot(this.pins.get(d.entity), { ...d, dotted: this.dotted(d) }, `${d.entity}#0`);
+    const byEntity = new Map(this.devices.map((d) => [d.entity, d]));
+    for (const f of this.fixtures) spot(f.mark, { ...f, kind: "light", dotted: this.dotted(byEntity.get(f.entity) ?? { entity: f.entity, kind: "light" }) }, f.key);
+    if (!this.placing) apart(spots, 15);
+    for (const a of spots) {
+      put(a.el, a.s);
+      if (this.placing) continue;
+      // As easy to hit as there is room for: up to half way to the next one.
+      let free = 44;
+      for (const b of spots) if (b !== a) free = Math.min(free, Math.max(Math.abs(a.s.x - b.s.x), Math.abs(a.s.y - b.s.y)));
+      a.el.style.setProperty("--hit", `${Math.max(16, Math.round(free))}px`);
     }
     for (const [id, chip] of this.chips) {
       const { room, level } = this.rooms.get(id);
-      if (near || !level.group.visible || this.hiddenAway(id) || chip.dataset.empty) {
+      if (this.placing || !level.group.visible || this.hiddenAway(id) || chip.dataset.empty || (this.focus.room && this.focus.room !== id)) {
         chip.hidden = true;
         continue;
       }
@@ -1328,13 +1282,13 @@ function boxQuads(x, y, w, d, z0, z1, color) {
 const round = (v) => Math.round(v * 4) / 4;
 
 /** Symbols that lie on top of each other move just far enough to press each one, and never far from their place. */
-function apart(spots) {
+function apart(spots, tall = 32) {
   for (let pass = 0; pass < 8; pass++)
     for (let i = 0; i < spots.length; i++)
       for (let j = i + 1; j < spots.length; j++) {
         const [a, b] = [spots[i], spots[j]];
         const [dx, dy] = [b.s.x - a.s.x, b.s.y - a.s.y];
-        const [ox, oy] = [a.half + b.half + 2 - Math.abs(dx), 32 - Math.abs(dy)];
+        const [ox, oy] = [a.half + b.half + 2 - Math.abs(dx), tall - Math.abs(dy)];
         if (ox <= 0 || oy <= 0) continue;
         if (ox < oy) {
           const by = ((dx < 0 ? -1 : 1) * ox) / 2;
