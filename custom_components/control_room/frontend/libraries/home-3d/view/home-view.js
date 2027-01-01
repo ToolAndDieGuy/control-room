@@ -3,6 +3,7 @@
 // taps and holds (each button says what they do in its `press`; see press.js).
 import * as THREE from "../vendor/three.js";
 import { SURFACES, bounds, inside, levelBounds, levelQuads, levelShade, middle, roomAt, wallNear } from "./plan.js";
+import { NEAR, footQuads, groundQuads, laid, onGround } from "./grade.js";
 import { makeLeaf, makeModel, modelOf, poseLeaf } from "./models.js";
 import { ICONS } from "./icons.js";
 import { Effects } from "./effects.js";
@@ -62,6 +63,7 @@ float texture_(float kind, vec3 p, vec3 n) {
   if (kind < 11.5) { float row = floor(p.y / 0.67); return 1.0 - 0.22 * max(seam(p.y, 0.67, 0.03), seam(across + mod(row, 2.0) * 0.67, 1.33, 0.03)) * step(abs(n.y), 0.5) + 0.07 * grit(vec2(across, p.y) * 6.0); }
   if (kind < 12.5) return 1.0 - 0.45 * seam(p.y, 0.17, 0.045) * step(abs(n.y), 0.5);
   if (kind > 13.5 && kind < 14.5) { float worn = noise(p.xz * 2.2) * 0.6 + noise(p.xz * 7.0) * 0.4; return 0.72 + 0.72 * smoothstep(0.3, 0.7, worn) + 0.10 * grit(p.xz * 14.0); } // a worn patterned rug
+  if (kind > 15.5) { vec2 q = vec2(across + p.y, across - p.y); return 0.45 + 0.6 * min(1.0, seam(q.x, 0.42, 0.07) + seam(q.y, 0.42, 0.07)); } // slats crosswise
   if (kind > 14.5) return 0.62 + 0.75 * (1.0 - smoothstep(0.07, 0.07 + fwidth(across) * 1.4 + 0.005, abs(fract(across / 1.333) - 0.5) * 1.333)) + 0.08 * grit(vec2(across, p.y) * 3.0); // bare studs, and what is behind them
   // poured concrete: the joints and tie holes its forms left, and uneven grey
   vec2 q = vec2(across, p.y);
@@ -123,6 +125,12 @@ export const ANGLES = {
 };
 const v3 = ([x, y, z]) => new THREE.Vector3(x, z, y); // plan axes to three.js axes
 
+const together = (quads) => {
+  const sets = new Map();
+  for (const q of quads) sets.has(q.of) ? sets.get(q.of).push(q) : sets.set(q.of, [q]);
+  return sets.values();
+};
+
 /** Only what changed: text rewritten under a finger loses the tap. */
 const write = (el, text) => {
   if (el.textContent !== String(text)) el.textContent = text;
@@ -151,6 +159,7 @@ export class HomeView {
     this.effects = new Effects();
     this.sky = { value: new THREE.Vector3() };
     this.flash = { value: 0 };
+    this.trees = [];
     this.sun = { value: new THREE.Vector3(0, 1, 0) };
     this.sunColor = { value: new THREE.Vector3() };
     this.props = [];
@@ -222,6 +231,7 @@ export class HomeView {
     this.controls.dispose();
     this.painter?.close();
     this.clear();
+    this.trees = [];
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.canvas.remove();
@@ -247,8 +257,16 @@ export class HomeView {
       const group = new THREE.Group();
       this.scene.add(group);
       const b = levelBounds(level);
+      if (plan.grade && level.ground !== false) Object.assign(b, { x0: b.x0 - NEAR, y0: b.y0 - NEAR, x1: b.x1 + NEAR, y1: b.y1 + NEAR });
       const entry = { level, group, b, floors: [], outside: this.material({}, true) };
       entry.pads = [];
+      const earth = (quads, parent, room) => {
+        if (!quads.length) return;
+        const pad = this.material({}, true);
+        entry.pads.push({ pad, room });
+        parent.add(this.mesh(quads, pad));
+        return pad;
+      };
       const ground = (c, parent, room) => {
         const pad = this.material({ transparent: true, depthWrite: false }, true);
         const m = 4;
@@ -257,37 +275,63 @@ export class HomeView {
         entry.pads.push({ pad, room });
         parent.add(this.mesh([{ p: [[c.x0 - m, c.y0 - m, -0.15], [c.x1 + m, c.y0 - m, -0.15], [c.x1 + m, c.y1 + m, -0.15], [c.x0 - m, c.y1 + m, -0.15]], n: [0, 0, 1], color: level.ground?.color ?? "#7d8184", grain: SURFACES[level.ground?.surface] ?? 0 }], pad));
       };
-      if (level.ground !== false) ground(b, group); // an upper floor can stand on the roofs around it instead
       entry.away = new THREE.Group(); // rooms across the yard: drawn only when their level is looked at on its own
       group.add(entry.away);
+      const graded = plan.grade && level.ground !== false;
+      const yard = graded && plan.grade.yard && !level.depth ? plan.grade.yard : null;
+      if (graded) {
+        const { near, far } = groundQuads(plan, level);
+        earth(near, group);
+        earth(far, entry.away);
+        for (const path of yard?.paths ?? []) earth(laid(plan, level, path.at, { color: path.color ?? FLOORS.concrete, grain: SURFACES[path.surface] }), entry.away);
+      } else if (level.ground !== false) ground(b, group); // an upper floor can stand on the roofs around it instead
 
       const quads = levelQuads(level, plan.cut, undefined, plan.trim);
       for (const room of level.rooms) {
         const parent = room.away ? entry.away : group;
-        if (room.away) ground(bounds(room.at), parent, room.id);
+        if (room.away && !yard) ground(bounds(room.at), parent, room.id);
+        const low = graded && onGround(plan, room); // its floor follows the ground
         const material = this.material({}, room.outdoor || room.away);
-        const floor = this.polygon(room.at, room.outdoor ? -0.05 : 0, room.color ?? FLOORS[room.floor] ?? FLOORS.wood, material, SURFACES[GRAIN[room.floor] ?? "planks"]);
+        const color = room.color ?? FLOORS[room.floor] ?? FLOORS.wood;
+        const grain = SURFACES[GRAIN[room.floor] ?? "planks"];
+        const floor = low ? this.mesh(laid(plan, level, room.at, { color, grain, lift: 0.07 }), material) : this.polygon(room.at, room.outdoor ? -0.05 : 0, color, material, grain);
         floor.userData.room = room;
         parent.add(floor);
         entry.floors.push(floor);
         if ((!room.outdoor || room.away) && quads.has(room.id)) parent.add(this.mesh(quads.get(room.id), material));
         const line = new THREE.LineLoop(
-          new THREE.BufferGeometry().setFromPoints(room.at.map(([x, y]) => new THREE.Vector3(x, 0.12, y))),
+          new THREE.BufferGeometry().setFromPoints(room.at.map(([x, y]) => new THREE.Vector3(x, (low ? plan.grade.at(x, y) : 0) + 0.14, y))),
           new THREE.LineBasicMaterial({ transparent: true }),
         );
         line.visible = false;
         parent.add(line);
         this.rooms.set(room.id, { room, level: entry, material, line });
       }
-      const shade = levelShade(level);
-      for (const [parent, list] of [[group, shade.filter((q) => !q.room?.away)], [entry.away, shade.filter((q) => q.room?.away)]]) if (list.length) parent.add(this.shade(list));
+      const shade = levelShade(level)
+        .filter((q) => !graded || !level.depth || (q.room && !q.room.outdoor)) // below the ground there is earth against the walls
+        .map((q) => (graded && (!q.room || onGround(plan, q.room)) ? { ...q, over: (x, y) => plan.grade.at(x, y) + 0.12 } : q));
+      const afar = (q) => q.room?.away || (!q.room && (q.p[0][0] < b.x0 - 3 || q.p[0][0] > b.x1 + 3 || q.p[0][1] < b.y0 - 3 || q.p[0][1] > b.y1 + 3));
+      for (const [parent, list] of [[group, shade.filter((q) => !afar(q))], [entry.away, shade.filter(afar)]]) if (list.length) parent.add(this.shade(list));
+      if (graded && !level.depth) group.add(this.mesh(footQuads(plan, level), entry.outside));
+      if (quads.has("yard")) earth(quads.get("yard"), entry.away);
+      // Each tree by itself: one between the eye and what it looks at is left out.
+      if (quads.has("trees")) {
+        const leaves = this.material({}, true);
+        entry.pads.push({ pad: leaves });
+        for (const list of together(quads.get("trees"))) {
+          const tree = this.mesh(list, leaves);
+          tree.geometry.computeBoundingSphere();
+          entry.away.add(tree);
+          this.trees.push(tree);
+        }
+      }
       if (quads.has("outside")) group.add(this.mesh(quads.get("outside"), entry.outside));
       return entry;
     });
     this.leaves = new Map();
     this.models.clear();
     this.panes(plan);
-    this.effects.setPlan(this.levels);
+    this.effects.setPlan(this.levels, (id, at) => (plan.grade && id && onGround(plan, this.rooms.get(id)?.room ?? {}) ? plan.grade.at(at[0], at[1]) : 0));
     this.props = [];
     this.propsKey = this.beamsKey = null;
     this.beams = [];
@@ -332,7 +376,8 @@ export class HomeView {
       for (const i of [0, 1, 2, 0, 2, 3]) {
         const [x, y, z] = q.p[i];
         pos.push(x, z, y);
-        nor.push(q.n[0], q.n[2], q.n[1]);
+        const n = q.ns?.[i] ?? q.n;
+        nor.push(n[0], n[2], n[1]);
         tone.push(c.r, c.g, c.b);
         cap.push(q.cap ? 1 : 0);
         grain.push(q.grain ?? 0);
@@ -351,9 +396,9 @@ export class HomeView {
   shade(list) {
     const pos = [];
     const color = [];
-    for (const { p, z, dark } of list)
+    for (const { p, z, dark, over } of list)
       for (const i of [0, 1, 2, 0, 2, 3]) {
-        pos.push(p[i][0], z, p[i][1]);
+        pos.push(p[i][0], over ? over(...p[i]) : z, p[i][1]);
         color.push(0, 0, 0, i < 2 ? dark : 0);
       }
     const g = new THREE.BufferGeometry();
@@ -562,7 +607,7 @@ export class HomeView {
 
   /** `readings`: entity -> reading. `tints`: room id -> {color, by} for the climate layer. */
   update({ readings, day, layer, focus, placing, tints, colors, alarms = [], weather = null, sun = null, props = [], still = false, works = new Map(), picked = null, symbols = false }) {
-    const moved = focus.level !== this.focus.level || focus.room !== this.focus.room;
+    const moved = focus.level !== this.focus.level || focus.room !== this.focus.room || focus.yard !== this.focus.yard;
     this.still = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     day *= 1 - 0.3 * (weather?.cloud ?? 0);
     Object.assign(this, { readings, day, layer, focus, placing, colors, works, picked, symbols });
@@ -898,7 +943,8 @@ export class HomeView {
     this.arrange(angle?.turn ?? 0);
     for (const entry of this.levels) {
       if (!entry.group.visible || (room && room.level !== entry)) continue;
-      const b = this.focus.level && this.width < 700 ? bounds(entry.level.rooms.filter((r) => !r.away).flatMap((r) => r.at)) : entry.b; // on a phone the rooms, not the roofs around them
+      const yard = this.focus.yard && !room && this.plan.grade?.yard?.at;
+      const b = yard ? { x0: yard[0], y0: yard[1], x1: yard[2], y1: yard[3] } : this.focus.level && this.width < 700 ? bounds(entry.level.rooms.filter((r) => !r.away).flatMap((r) => r.at)) : entry.b; // on a phone the rooms, not the roofs around them
       const m = room ? 3 : 0;
       const list = room ? room.room.at : [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
       for (const [x, y] of list) {
@@ -970,8 +1016,10 @@ export class HomeView {
   /** Everything in the picture, seen from above: how far it can be moved. */
   ground() {
     const box = new THREE.Box3();
-    for (const { level, group, spot } of this.levels) {
+    for (const { level, group, spot, away } of this.levels) {
       if (!group.visible) continue;
+      const yard = away.visible && !level.depth && level.ground !== false && this.plan.grade?.yard?.at;
+      if (yard) for (const k of [0, 2]) box.expandByPoint(v3([yard[k], yard[k + 1], 0]).add(spot));
       for (const room of level.rooms) if (!this.hiddenAway(room.id)) for (const [x, y] of room.at) box.expandByPoint(v3([x, y, 0]).add(spot));
     }
     return box;
@@ -1055,6 +1103,13 @@ export class HomeView {
       this.flash.value = this.effects.flash;
     }
     if (busy && !this.away && !this.gone) this.next();
+    const far = this.camera.position.distanceTo(this.controls.target);
+    const clear = far * (1 - 1.5 * Math.tan((this.camera.fov * Math.PI) / 360)); // what stands well before the spot looked at
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3());
+    for (const tree of this.trees) {
+      const { center, radius } = tree.geometry.boundingSphere;
+      tree.visible = tree.localToWorld(center.clone()).sub(this.camera.position).dot(ahead) - radius > clear;
+    }
     if (looked) this.placePins(); // before drawing: it also sizes the models
     if (this.painter) this.painter.paint(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
@@ -1084,7 +1139,8 @@ export class HomeView {
     this.overlay.style.setProperty("--dot", `${Math.max(8, Math.min(14, 5 + perFoot)).toFixed(1)}px`); // smaller from far away, so they don't cover what they are on
     const spots = [];
     // In a room only its own devices, so nothing next door is pressed by mistake.
-    const other = (room) => this.focus.room && !this.placing && room !== this.focus.room;
+    const indoors = (room) => this.focus.yard && !this.focus.room && !this.placing && !this.rooms.get(room)?.room.outdoor; // in the yard, what is out there
+    const other = (room) => (this.focus.room && !this.placing && room !== this.focus.room) || indoors(room);
     const spot = (el, d, key) => {
       const group = this.levels.find((l) => l.level.id === d.level)?.group;
       const model = !this.placing && this.models.get(key);
@@ -1107,7 +1163,7 @@ export class HomeView {
     }
     for (const [id, chip] of this.chips) {
       const { room, level } = this.rooms.get(id);
-      if (this.placing || !level.group.visible || this.hiddenAway(id) || chip.dataset.empty || (this.focus.room && this.focus.room !== id)) {
+      if (this.placing || !level.group.visible || this.hiddenAway(id) || chip.dataset.empty || indoors(id) || (this.focus.room && this.focus.room !== id)) {
         chip.hidden = true;
         continue;
       }

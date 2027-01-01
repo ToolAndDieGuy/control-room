@@ -1,7 +1,7 @@
 # Home in 3D
 
 A Control Room card library with one card, `custom:home-3d-card`: the home as a cutaway 3D model with its lights and
-other devices in place. Version 0.10.0. It opens on an invented stand-in house until the card is given a `plan`.
+other devices in place. Version 0.11.0. It opens on an invented stand-in house until the card is given a `plan`.
 
 ## Install
 
@@ -147,6 +147,27 @@ house, and it dims from 10 at night to 6 in the morning. Adding `?wall` to the a
 
 Nothing is drawn while nothing changes. Fans and weather stop when the card is out of sight or the device asks for reduced motion.
 
+## Ground that isn't flat, and the yard
+
+With `grade` on the plan the ground slopes, the foundation shows where the ground falls away, and a cellar stands in cut earth:
+
+```yaml
+plan:
+  grade:
+    points: [[0, 30, -1], [80, 30, -0.5], [80, 0, -1], [0, 0, -9]]   # x, y and the height there, from that floor's level
+    foundation: {color: "#a5a49e", surface: poured}
+    yard:                                                            # optional: adds a Yard button
+      at: [[-40, -80], [200, 230]]
+      paths: [{at: [[58, 38], [78, 38], [78, 80], [58, 80]], surface: concrete}]
+```
+
+- The ground is a smooth surface through the points, so give it one wherever you know the height, and a few at the edges of the yard.
+- `depth` on a lower level is how far its floor lies below the one above. Its outside doors and windows then show under that floor too;
+  `h` on an opening is its height.
+- `foot: [[0, -1], [6.5, -3]]` on a wall sets how high the foundation reaches from there on; else a strip of it shows above the ground.
+- `shape: tree` and `shape: pine` are trees. `ground: true` on a piece of furniture counts its height from the ground below it. Outdoor
+  rooms lie on the ground, except a `deck`. Devices keep their height from the floor.
+
 ## The drawer
 
 The drawer holds readings and what concerns the whole home; a single thing is worked from its card. `drawer` is a list, in your order:
@@ -203,6 +224,6 @@ three.js 0.187.0 (MIT, `vendor/LICENSE-three.txt`); icon outlines from Material 
 ## Looks
 
 `surface` on a piece of `furniture` draws it as `planks`, `tile`, `carpet`, `concrete`, `grass`, `siding`, `battens`, `brick`, `ribs`,
-`shingles`, `blocks`, `louvers` or `poured` (a poured concrete wall); `shape` is `box`, `round`, `roof`, `bush` or `slope` (a slanted roof that
+`shingles`, `blocks`, `lattice`, `louvers` or `poured` (a poured concrete wall); `shape` is `box`, `round`, `roof`, `bush`, `tree`, `pine` or `slope` (a slanted roof that
 rises from the floor towards `up: north | south | east | west`, for a room under the roof). A level can have `ground: {color, surface}` for what lies
 around it and `siding: {color, surface}` for the outside of its walls, `inside: {color, surface}` for the inside, and a room its own `color`.

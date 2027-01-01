@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+The 3D home (card 0.11.0):
+
+- **Ground that slopes.** `grade` on the plan takes heights around the house. The foundation, a walkout and cellar windows show where the
+  ground falls away, decks stand on their posts, and the basement sits in cut earth.
+- **A yard.** A Yard button shows the whole lot: trees, paths, beds and what stands out there, with the dots of outdoor things only.
+
 ## 0.5.0
 
 The 3D home (card 0.10.0):

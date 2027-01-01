@@ -1,7 +1,7 @@
 {
   "id": "home-3d",
   "name": "Home in 3D",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "A 3D model of the home, drawn from its floor plans, with its lights and other devices in place.",
   "author": "ToolAndDieGuy",
   "entry": "index.js",

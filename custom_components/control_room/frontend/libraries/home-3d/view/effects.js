@@ -65,8 +65,9 @@ export class Effects {
   }
 
   /** `levels`: the view's entries. Rain falls on levels that have something outdoors, and on what stands across the yard. */
-  setPlan(levels) {
+  setPlan(levels, ground = () => 0) {
     this.levels = levels;
+    this.ground = ground;
     this.falls = [];
     this.fans.clear();
     this.machines.clear();
@@ -103,7 +104,7 @@ export class Effects {
       }
       if (d.kind === "machine") {
         const object = new THREE.Group();
-        object.position.set(d.at[0], 0.16, d.at[1]);
+        object.position.set(d.at[0], 0.16 + this.ground(d.room, d.at), d.at[1]);
         const material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
         const wave = new THREE.Mesh(ring(0.88, 1), material);
         object.add(wave);

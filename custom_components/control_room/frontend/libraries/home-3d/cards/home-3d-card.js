@@ -60,6 +60,7 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
     layout: { type: String, reflect: true }, // Home Assistant sets "panel" on the one card of a panel view
     _layer: { state: true },
     _level: { state: true },
+    _yard: { state: true },
     _room: { state: true },
     _open: { state: true },
     _angle: { state: true },
@@ -93,6 +94,7 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
     super();
     this._layer = "lights";
     this._level = null;
+    this._yard = false;
     this._room = null;
     const angle = readKept(ANGLE);
     this._angle = Object.hasOwn(ANGLES, angle) ? angle : "front";
@@ -368,7 +370,7 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
       day: daylight(this.hass),
       layer: this._layer,
       placing: Boolean(this._draft),
-      focus: { level: this._level, room: this._room },
+      focus: { level: this._level, room: this._room, yard: this._yard },
       tints: this._layer === "climate" ? this._tints() : this._layer === "power" ? this._powerTints() : null,
       alarms: this._alarms,
       weather,
@@ -477,7 +479,7 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
 
   _rest() {
     if (this._draft) return;
-    Object.assign(this, { _idle: true, _tab: "home", _room: null, _level: null, _open: null, _menu: null, _choosing: false, _layer: "lights" });
+    Object.assign(this, { _idle: true, _tab: "home", _room: null, _level: null, _yard: false, _open: null, _menu: null, _choosing: false, _layer: "lights" });
     this.updateComplete.then(() => this._view?.fit(true));
   }
 
@@ -737,7 +739,8 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
         <div class="top">
           <div class="seg" role="group" aria-label="Floor">
             ${levels.length > 1 ? this._seg("All", !this._level, () => this._pickLevel(null)) : nothing}
-            ${levels.map((l) => this._seg(l.name, this._level === l.id, () => this._pickLevel(l.id)))}
+            ${levels.map((l) => this._seg(l.name, this._level === l.id && !this._yard, () => this._pickLevel(l.id)))}
+            ${this._plan.grade?.yard ? this._seg("Yard", this._yard, () => this._pickLevel(levels.find((l) => l.ground !== false && !l.depth)?.id ?? null, true)) : nothing}
           </div>
           <div class="tools">
             <button type="button" class="tool views-open" title="Choose a view" aria-label="Choose a view" aria-expanded=${this._choosing} .press=${{ tap: () => (this._choosing = !this._choosing) }}>${icon("view")}<span>${viewName(this._angle)}</span></button>
@@ -851,7 +854,8 @@ export class Home3dCard extends WithTalk(WithMusic(Editing(ControlRoomCard))) {
 
   _tabButton = (id, name) => html`<button type="button" aria-pressed=${this._tab === id} .press=${{ tap: () => (id === "music" ? this._openMusic(this._player) : (this._tab = id)) }}>${name}</button>`;
 
-  _pickLevel(id) {
+  _pickLevel(id, yard = false) {
+    this._yard = yard;
     this._open = this._menu = null;
     this._level = id;
     this._room = null;
@@ -1252,7 +1256,8 @@ ${this.isAdmin ? html`<button type="button" class="link" .press=${{ tap: () => t
       .views { right: 8px; top: 58px; }
       .views-open { width: 44px; padding: 0; justify-content: center; }
       .views-open span { display: none; }
-      .top .seg button { padding: 0 9px; font-size: 13px; min-height: 40px; }
+      .top .seg:has(button:nth-child(5)) button { padding: 0 6px; font-size: 12.5px; }
+      .top .seg button { padding: 0 9px; font-size: 13px; flex-shrink: 0; min-height: 40px; }
       .layers { bottom: 8px; width: calc(100% - 16px); }
       .layers button { flex: 1 1 0; display: grid; justify-items: center; gap: 1px; padding: 5px 0 4px; font-size: 11px; line-height: 1.2; }
       .layers .icon { display: block; }

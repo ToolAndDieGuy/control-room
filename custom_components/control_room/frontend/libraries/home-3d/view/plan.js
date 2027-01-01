@@ -1,8 +1,9 @@
 // The floor plan: checking it, and turning it into triangles. No DOM and no three.js here, so it can be tested on its own.
 // Inside the view everything is in feet: x right, y down the drawing, z up.
+import { gradeThrough } from "./grade.js";
 
 /** What a surface looks like close up; the view's shader draws each by its number. */
-export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12, poured: 13, rug: 14, studs: 15 };
+export const SURFACES = { plain: 0, planks: 1, tile: 2, carpet: 3, concrete: 4, grass: 5, siding: 6, battens: 7, brick: 8, ribs: 9, shingles: 10, blocks: 11, louvers: 12, poured: 13, rug: 14, studs: 15, lattice: 16 };
 const FEET = { ft: 1, m: 3.280839895, in: 1 / 12, cm: 0.03280839895 };
 
 /** A length: a number in the plan's unit, or feet and inches as written on a drawing: 12'6", 12' 6 1/2", 9". */
@@ -80,16 +81,16 @@ export function readPlan(raw) {
             openings.add(o.id);
           }
           const type = o.type ?? "door";
-          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0, ...(o.color && { color: String(o.color) }), ...(o.glass && { glass: true }) };
+          return { id: o.id, type, at, w, sill: type === "window" ? num(o.sill ?? toFeetDefault(2.5, unit), where) : 0, ...(o.h !== undefined && { h: num(o.h, where) }), ...(o.color && { color: String(o.color) }), ...(o.glass && { glass: true }) };
         })
         .sort((a, b) => a.at - b.at);
       for (let i = 1; i < list.length; i++)
         if (list[i].at < list[i - 1].at + list[i - 1].w - 0.01) throw new Error(`plan: ${where}: two openings overlap`);
-      return { from, to, length, t: wall.t === undefined ? 0.4 : num(wall.t, where), openings: list, ...(wall.inside && { inside: { ...wall.inside, surface: surface(wall.inside.surface ?? "plain", where) } }) };
+      return { from, to, length, t: wall.t === undefined ? 0.4 : num(wall.t, where), openings: list, ...(wall.inside && { inside: { ...wall.inside, surface: surface(wall.inside.surface ?? "plain", where) } }), ...(wall.foot && { foot: wall.foot.map((p) => pair(p, `${where}, foot`)) }) };
     });
     const furniture = (level.furniture ?? []).map((f, i) => {
       const where = `${lname}, furniture ${i + 1}`;
-      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope", "soft"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.shape === "roof" && f.ends && { ends: f.ends }), ...(f.surface && { surface: surface(f.surface, where) }) };
+      return { at: pair(f.at, where), size: pair(f.size, where), h: num(f.h, where), z: num(f.z ?? 0, where), shape: ["roof", "round", "bush", "slope", "soft", "tree", "pine"].includes(f.shape) ? f.shape : "box", color: f.color ?? "#8a8d90", ...(f.ground && { ground: true }), ...(f.shape === "slope" && { up: f.up ?? "north" }), ...(f.shape === "roof" && f.ends && { ends: f.ends }), ...(f.surface && { surface: surface(f.surface, where) }) };
     });
     const fixtures = (level.fixtures ?? []).map((f, i) => ({ at: pair(f.at, `${lname}, fixture ${i + 1}`), name: f.name ?? "Light without a switch", entity: f.entity ?? level.fixtures_entity ?? null, ...(f.fan && { fan: true }), ...(f.icon && { icon: String(f.icon) }) }));
     const stairs = (level.stairs ?? []).map((s, i) => {
@@ -100,6 +101,7 @@ export function readPlan(raw) {
       id: level.id ?? `level_${li}`,
       name: lname,
       height: level.height === undefined ? 8 : num(level.height, lname),
+      depth: num(level.depth ?? 0, `${lname}, depth`), // how far its floor lies below the level the ground is around
       ground: level.ground ?? null, // what lies around it: {color, surface}; false for nothing, over the roofs of the floor below
       siding: level.siding ?? null, // the outside of its walls: {color, surface}
       inside: level.inside ?? null, // and their inside
@@ -111,7 +113,26 @@ export function readPlan(raw) {
     };
   });
   if (raw.north !== undefined && !Number.isFinite(raw.north)) throw new Error("plan: north must be the compass bearing, in degrees, that the top of the plan points to");
-  return { standIn: Boolean(raw.standIn), north: raw.north ?? null, doors: raw.doors ?? null, trim: raw.trim ? String(raw.trim) : null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
+  let grade = null;
+  if (raw.grade) {
+    const triple = (p, where) => {
+      if (!Array.isArray(p) || p.length !== 3) throw new Error(`plan: ${where}: needs [x, y, height]`);
+      return p.map((v) => num(v, where));
+    };
+    if (!Array.isArray(raw.grade.points) || raw.grade.points.length < 3) throw new Error("plan: grade: needs at least three points");
+    const points = raw.grade.points.map((p, i) => triple(p, `grade, point ${i + 1}`));
+    const { foundation = {}, yard } = raw.grade;
+    if (yard && (!Array.isArray(yard.at) || yard.at.length !== 2)) throw new Error("plan: grade, yard: at needs two corners");
+    grade = {
+      points,
+      at: gradeThrough(points),
+      foundation: { color: String(foundation.color ?? "#a5a49e"), surface: surface(foundation.surface ?? "poured", "grade, foundation") },
+      yard: yard ? { at: yard.at.flatMap((p) => pair(p, "grade, yard")), paths: (yard.paths ?? []).map((p, i) => ({ at: p.at.map((q) => pair(q, `grade, path ${i + 1}`)), color: p.color ? String(p.color) : null, surface: surface(p.surface ?? "concrete", `grade, path ${i + 1}`) })) } : null,
+    };
+    // What stands on the ground, such as a tree: its height counts from there.
+    for (const level of levels) for (const f of level.furniture) if (f.ground) f.z += grade.at(f.at[0] + f.size[0] / 2, f.at[1] + f.size[1] / 2) + level.depth;
+  }
+  return { standIn: Boolean(raw.standIn), grade, north: raw.north ?? null, doors: raw.doors ?? null, trim: raw.trim ? String(raw.trim) : null, cut: raw.cut === undefined ? 4 : num(raw.cut, "cut"), levels };
 }
 const toFeetDefault = (feet, unit) => feet / FEET[unit];
 
@@ -227,8 +248,11 @@ export function findOpening(plan, id) {
  */
 export function levelQuads(level, cut, wallColor = "#cfccc6", trimColor = null) {
   const groups = new Map();
+  const home = levelBounds(level);
+  // Far off in the yard, so drawn with the yard only.
+  const afar = (x, y) => x < home.x0 - 8 || x > home.x1 + 8 || y < home.y0 - 8 || y > home.y1 + 8;
   const add = (room, quad) => {
-    const key = room && (!room.outdoor || room.away) ? room.id : "outside";
+    const key = room && (!room.outdoor || room.away) ? room.id : !room && afar(...quad.p[0]) ? "yard" : "outside";
     if (quad.wall) {
       const look = key === "outside" ? level.siding : (quad.look ?? room.walls ?? level.inside);
       quad = { ...quad, color: look?.color ?? wallColor, grain: SURFACES[look?.surface] ?? 0, wall: true };
@@ -413,7 +437,43 @@ export function levelQuads(level, cut, wallColor = "#cfccc6", trimColor = null) 
         add(room, { p: [at(k, j), at(k + 1, j), at(k + 1, j + 1), at(k, j + 1)], n: [Math.cos(turn) * Math.cos(up), Math.sin(turn) * Math.cos(up), Math.sin(up)], color, grain: SURFACES.grass });
       }
   };
+  // A tree: its trunk and a rough round crown, or for a pine three cones.
+  const turns = (k, n) => [Math.cos((k * 2 * Math.PI) / n), Math.sin((k * 2 * Math.PI) / n)];
+  const rings = (key, cx, cy, list, n, color, grain, heart = 0) => {
+    for (let j = 1; j < list.length; j++)
+      for (let k = 0; k < n; k++) {
+        const at = ([r, z], i) => {
+          const rough = r ? 1 + 0.13 * Math.sin((i % n) * 2.7 + z * 1.3 + cx) : 1;
+          const [c, s] = turns(i, n);
+          return [cx + r * rough * c, cy + r * rough * s, z];
+        };
+        const [c, s] = turns(k + 0.5, n);
+        const [[r0, z0], [r1, z1]] = [list[j - 1], list[j]];
+        const l = Math.hypot(z1 - z0, r0 - r1) || 1;
+        const p = [at(list[j - 1], k), at(list[j - 1], k + 1), at(list[j], k + 1), at(list[j], k)];
+        const round = heart && p.map(([x, y, z]) => {
+          const far = Math.hypot(x - cx, y - cy, z - heart) || 1;
+          return [(x - cx) / far, (y - cy) / far, (z - heart) / far];
+        });
+        quad(key, { p, of: `${cx},${cy}`, ...(round && { ns: round }), n: [(c * (z1 - z0)) / l, (s * (z1 - z0)) / l, (r0 - r1) / l], color, grain });
+      }
+  };
+  const quad = (key, q) => {
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(q);
+  };
+  const tree = ({ at: [x, y], size: [w, dpt], z, h, color, shape }) => {
+    const [cx, cy, r] = [x + w / 2, y + dpt / 2, Math.min(w, dpt) / 2];
+    const key = afar(cx, cy) ? "trees" : "outside";
+    rings(key, cx, cy, [[Math.max(0.12, h * 0.022), z - 0.5], [Math.max(0.1, h * 0.016), z + h * 0.35]], 6, "#6a5543", 0);
+    if (shape === "pine") for (const [low, high, wide] of [[0.08, 0.5, 1], [0.34, 0.76, 0.74], [0.6, 1, 0.46]]) rings(key, cx, cy, [[0, z + h * (low + 0.04)], [r * wide, z + h * low], [0, z + h * high]], 9, color, SURFACES.grass);
+    else rings(key, cx, cy, [[0, 0.24], [0.62, 0.27], [0.95, 0.43], [1, 0.58], [0.8, 0.8], [0.42, 0.95], [0, 1]].map(([a, b]) => [a * r, z + h * b]), 10, color, SURFACES.grass, z + h * 0.55);
+  };
   for (const f of level.furniture) {
+    if (f.shape === "tree" || f.shape === "pine") {
+      tree(f);
+      continue;
+    }
     const grain = SURFACES[f.surface] ?? 0;
     if (f.shape === "roof") roof(f.at, f.size, f.z, f.h, f.color, grain, f.ends);
     else if (f.shape === "slope") slope(f.at, f.size, f.z, f.h, f.color, grain, f.up);
@@ -468,7 +528,7 @@ export function levelShade(level) {
       }
   }
   for (const f of level.furniture) {
-    if (f.z > 0.4 || f.h < 0.5 || ["roof", "bush", "slope"].includes(f.shape) || Math.min(...f.size) < 0.5) continue;
+    if (f.z > 0.4 || f.h < 0.5 || ["roof", "bush", "slope", "tree", "pine"].includes(f.shape) || Math.min(...f.size) < 0.5) continue;
     const [x0, y0, x1, y1] = [f.at[0], f.at[1], f.at[0] + f.size[0], f.at[1] + f.size[1]];
     const reach = Math.min(1, 0.3 + f.h * 0.2);
     for (const [a, b, n] of [[[x0, y0], [x1, y0], [0, -1]], [[x1, y0], [x1, y1], [1, 0]], [[x1, y1], [x0, y1], [0, 1]], [[x0, y1], [x0, y0], [-1, 0]]]) put(a, b, n, reach, 0.36);
